@@ -59,11 +59,15 @@ export interface SummaryData {
 interface AhilyanagarFranchiseDashboardProps {
   onNotification?: (msg: string) => void;
   defaultExpanded?: boolean;
+  cinemaId?: string;
+  franchiseName?: string;
 }
 
 export default function AhilyanagarFranchiseDashboard({
   onNotification,
-  defaultExpanded = true
+  defaultExpanded = true,
+  cinemaId = 'Ahilyanagar',
+  franchiseName
 }: AhilyanagarFranchiseDashboardProps) {
   // Helpers for dynamic dates
   const getTodayStr = () => new Date().toISOString().split('T')[0];
@@ -179,7 +183,7 @@ export default function AhilyanagarFranchiseDashboard({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          CinemaID: 'Ahilyanagar',
+          CinemaID: cinemaId || 'Ahilyanagar',
           FromDate: fromDate,
           ToDate: toDate,
           serverUrl: serverUrlInput || undefined
@@ -205,7 +209,7 @@ export default function AhilyanagarFranchiseDashboard({
 
   useEffect(() => {
     fetchData();
-  }, [fromDate, toDate]);
+  }, [fromDate, toDate, cinemaId]);
 
   // Currency Formatter
   const formatINR = (val: number | undefined) => {
@@ -290,10 +294,10 @@ export default function AhilyanagarFranchiseDashboard({
             </span>
           </div>
           <h2 className="text-xl md:text-2xl font-bold text-white mt-1.5 flex items-center gap-2">
-            <span>Ahilyanagar Franchise Daily Revenue Dashboard</span>
+            <span>{franchiseName ? `${franchiseName} — Live Revenue Dashboard` : 'Ahilyanagar Franchise Daily Revenue Dashboard'}</span>
           </h2>
           <p className="text-xs text-gray-400 mt-0.5">
-            Connplex Smart Theatre &bull; Cinema ID: <span className="text-white font-semibold">CL16</span> &bull; Partner: <span className="text-[#f5b041]">Vikram Shinde</span> &bull; Period: {fromDate} to {toDate}
+            {franchiseName || 'Connplex Smart Theatre'} &bull; Cinema ID: <span className="text-white font-semibold">{cinemaId === 'Ahilyanagar' || cinemaId === 'c5' ? 'CL16' : cinemaId}</span> &bull; Period: {fromDate} to {toDate}
           </p>
         </div>
 

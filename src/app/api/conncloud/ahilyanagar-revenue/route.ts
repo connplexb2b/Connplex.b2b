@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-
-const VISTA_DC_ENGINE_URL = process.env.VISTA_DC_ENGINE_URL || 'http://103.129.101.135/WSVistaDCEngine/DCEngineService.asmx';
-const VISTA_ENDPOINT_SERVER_ID = process.env.VISTA_ENDPOINT_SERVER_ID || '192.168.110.2';
+import { queryVistaDCEngine, parseDiffgramTables, buildWorkstationLikeClause } from '@/lib/vistaDCEngine';
+import { resolveFranchiseContext } from '@/lib/franchiseResolver';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -15,7 +14,7 @@ export async function OPTIONS() {
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const CinemaID = searchParams.get('CinemaID') || 'Ahilyanagar';
+  const CinemaID = searchParams.get('franchiseCode') || searchParams.get('CinemaID') || searchParams.get('cinemaId') || 'Ahilyanagar';
   const FromDate = searchParams.get('FromDate') || '2026-11-01';
   const ToDate = searchParams.get('ToDate') || new Date().toISOString().split('T')[0];
 
@@ -26,11 +25,13 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const { 
+      franchiseCode,
+      cinemaId,
       CinemaID = 'Ahilyanagar', 
       FromDate = '2026-11-01', 
       ToDate = new Date().toISOString().split('T')[0] 
     } = body;
-    return handleRevenueRequest({ CinemaID, FromDate, ToDate });
+    return handleRevenueRequest({ CinemaID: franchiseCode || cinemaId || CinemaID, FromDate, ToDate });
   } catch (error) {
     return NextResponse.json({
       Status: '0',
@@ -38,70 +39,6 @@ export async function POST(req: NextRequest) {
       error: error instanceof Error ? error.message : String(error)
     }, { status: 500, headers: corsHeaders });
   }
-}
-
-/**
- * Executes a SQL command directly on the Cinema POS database via Vista DCEngineService SOAP
- */
-async function queryVistaDCEngine(sqlCmd: string): Promise<string> {
-  const soapPayload = `<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-  <soap:Body>
-    <GetList xmlns="http://vista.co.nz/WSVistaDCEngine">
-      <cinfo>
-        <AppId>CircuitStats</AppId>
-        <Stateful>false</Stateful>
-        <EndpointServerId>${VISTA_ENDPOINT_SERVER_ID}</EndpointServerId>
-      </cinfo>
-      <cmd>${sqlCmd.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</cmd>
-    </GetList>
-  </soap:Body>
-</soap:Envelope>`;
-
-  const response = await fetch(VISTA_DC_ENGINE_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'text/xml; charset=utf-8',
-      'SOAPAction': 'http://vista.co.nz/WSVistaDCEngine/GetList',
-    },
-    body: soapPayload,
-    signal: AbortSignal.timeout(12000),
-  });
-
-  if (!response.ok) {
-    throw new Error(`DCEngine HTTP Error: ${response.status} ${response.statusText}`);
-  }
-
-  return response.text();
-}
-
-/**
- * Parses XML diffgram tables from DCEngine response
- */
-function parseDiffgramTables(xmlStr: string): Record<string, string>[] {
-  const rows: Record<string, string>[] = [];
-  const diffgramMatch = xmlStr.match(/<diffgr:diffgram[\s\S]*?<\/diffgr:diffgram>/i);
-  if (!diffgramMatch) return rows;
-
-  const tableRegex = /<Table\b[^>]*>([\s\S]*?)<\/Table>/gi;
-  let match;
-
-  while ((match = tableRegex.exec(diffgramMatch[0])) !== null) {
-    const tableContent = match[1];
-    const rowObj: Record<string, string> = {};
-    const fieldRegex = /<([a-zA-Z0-9_]+)>([^<]*)<\/\1>/g;
-    let fieldMatch;
-
-    while ((fieldMatch = fieldRegex.exec(tableContent)) !== null) {
-      rowObj[fieldMatch[1]] = fieldMatch[2];
-    }
-
-    if (Object.keys(rowObj).length > 0) {
-      rows.push(rowObj);
-    }
-  }
-
-  return rows;
 }
 
 async function handleRevenueRequest({
@@ -117,6 +54,15 @@ async function handleRevenueRequest({
   const to = ToDate || new Date().toISOString().split('T')[0];
 
   try {
+    const franchise = await resolveFranchiseContext(CinemaID);
+    const vistaCfg = {
+      dcEngineUrl: franchise.vistaConfig.dcEngineUrl,
+      endpointServerId: franchise.vistaConfig.endpointServerId,
+      workstationPrefixes: franchise.vistaConfig.workstationPrefixes || ['CPKHC', 'CPKHFC'],
+      glassItemIds: franchise.vistaConfig.glassItemIds || ['1'],
+    };
+    const wsClause = buildWorkstationLikeClause(vistaCfg.workstationPrefixes, 'i.Workstation_strCode');
+    const glassItemId = (vistaCfg.glassItemIds && vistaCfg.glassItemIds[0]) || '1';
     // 1. Fetch exact admits & total capacity directly from Vista POS (tblSession)
     const sessionSql = `
       SELECT 
@@ -146,12 +92,12 @@ async function handleRevenueRequest({
     const cafeSql = `
       SELECT 
         CONVERT(VARCHAR(10), CAST(DATEADD(hour, -6, i.TransI_dtmDateTime) AS DATE), 120) as Dt,
-        COUNT(DISTINCT CASE WHEN (i.Workstation_strCode LIKE 'CPKHC%' OR i.Workstation_strCode LIKE 'CPKHFC%') AND i.TransI_strType = 'S' THEN i.TransI_lgnNumber END) as CafeTrans,
-        SUM(CASE WHEN (i.Workstation_strCode LIKE 'CPKHC%' OR i.Workstation_strCode LIKE 'CPKHFC%') AND i.TransI_strType = 'S' AND i.TransI_curValueEach > 0 AND I.Item_strReport <> 'Y' THEN i.TransI_decNoOfItems ELSE 0 END) as ItemsSold,
-        ROUND(SUM(CASE WHEN (i.Workstation_strCode LIKE 'CPKHC%' OR i.Workstation_strCode LIKE 'CPKHFC%') AND i.TransI_strType = 'S' AND I.Item_strReport <> 'Y' THEN 
+        COUNT(DISTINCT CASE WHEN ${wsClause} AND i.TransI_strType = 'S' THEN i.TransI_lgnNumber END) as CafeTrans,
+        SUM(CASE WHEN ${wsClause} AND i.TransI_strType = 'S' AND i.TransI_curValueEach > 0 AND I.Item_strReport <> 'Y' THEN i.TransI_decNoOfItems ELSE 0 END) as ItemsSold,
+        ROUND(SUM(CASE WHEN ${wsClause} AND i.TransI_strType = 'S' AND I.Item_strReport <> 'Y' THEN 
           CASE WHEN i.TransI_strStatus != 'R' THEN i.TransI_curValueEach * i.TransI_decNoOfItems ELSE -(i.TransI_curValueEach * i.TransI_decNoOfItems) END
         ELSE 0 END), 0) as CafeCollection,
-        ROUND(SUM(CASE WHEN i.Item_strItemId = '1' THEN 
+        ROUND(SUM(CASE WHEN i.Item_strItemId = '${glassItemId}' THEN 
           CASE WHEN i.TransI_strStatus != 'R' THEN i.TransI_curValueEach * i.TransI_decNoOfItems ELSE -(i.TransI_curValueEach * i.TransI_decNoOfItems) END
         ELSE 0 END), 0) as Glass3DCollection
       FROM tblTrans_Inventory i WITH (NOLOCK)
@@ -162,15 +108,15 @@ async function handleRevenueRequest({
     `;
 
     const [sessionXml, ticketXml, cafeXml] = await Promise.all([
-      queryVistaDCEngine(sessionSql).catch((err) => {
+      queryVistaDCEngine(sessionSql, vistaCfg).catch((err) => {
         console.warn('Failed querying Vista POS session engine:', err);
         return '';
       }),
-      queryVistaDCEngine(ticketSql).catch((err) => {
+      queryVistaDCEngine(ticketSql, vistaCfg).catch((err) => {
         console.warn('Failed querying Vista POS ticket engine:', err);
         return '';
       }),
-      queryVistaDCEngine(cafeSql).catch((err) => {
+      queryVistaDCEngine(cafeSql, vistaCfg).catch((err) => {
         console.warn('Failed querying Vista POS cafe engine:', err);
         return '';
       }),
@@ -276,15 +222,16 @@ async function handleRevenueRequest({
     return NextResponse.json(
       {
         Status: '1',
-        msg: 'Live data fetched directly from Ahilyanagar Vista POS Server (103.129.101.135)',
+        msg: `Live data fetched directly from ${franchise.name} Vista POS Server`,
         isLive: true,
-        source: 'Vista POS DCEngineService (Ahilyanagar Live Database)',
+        source: `Vista POS DCEngineService (${franchise.name})`,
         data: {
           Cinema: {
-            CinemaId: 'CN01',
-            CinemaName: 'Connplex Smart Theatre - Ahilyanagar (Kohinoor)',
-            City: 'Ahilyanagar',
-            State: 'Maharashtra',
+            CinemaId: franchise.vistaCinemaId,
+            FranchiseCode: franchise.franchiseCode,
+            CinemaName: franchise.name,
+            City: franchise.city,
+            State: franchise.state,
           },
           DateRange: {
             FromDate: from,

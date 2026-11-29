@@ -1,5 +1,21 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export interface IVistaConfig {
+  integrationType: 'DC_ENGINE_SOAP' | 'ASMX_JSON' | 'BOTH';
+  dcEngineUrl: string;
+  endpointServerId: string;
+  asmxBaseUrl?: string;
+  licenseCode?: string;
+  workstationPrefixes?: string[];
+  glassItemIds?: string[];
+}
+
+export interface IDashboardConfig {
+  enabledModules: string[];
+  royaltyPercent: number;
+  currency: string;
+}
+
 export interface IFranchise extends Document {
   franchiseCode: string; // Unique PK, e.g. 'FR-CL16', 'FR-CN01'
   name: string; // e.g. 'Connplex Luxuriance Ahilyanagar'
@@ -7,6 +23,8 @@ export interface IFranchise extends Document {
   state: string;
   vistaCinemaId: string; // Maps to Vista tblCinema.Cinema_strID (e.g. 'CL16', 'CN01', 'SOUTH BOPA')
   vistaCinemaName: string;
+  locationKey?: string;
+  provisionKey?: string; // Admin-supplied franchise key (Vista EndpointServerId / Cinema Key)
   screenCount: number;
   totalSeatCapacity: number;
   status: 'ACTIVE' | 'INACTIVE' | 'PENDING';
@@ -14,6 +32,8 @@ export interface IFranchise extends Document {
   ownerName?: string;
   contactEmail?: string;
   contactPhone?: string;
+  vistaConfig?: IVistaConfig;
+  dashboardConfig?: IDashboardConfig;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -53,6 +73,16 @@ const FranchiseSchema = new Schema<IFranchise>(
       required: true,
       trim: true,
     },
+    locationKey: {
+      type: String,
+      trim: true,
+      index: true,
+    },
+    provisionKey: {
+      type: String,
+      trim: true,
+      index: true,
+    },
     screenCount: {
       type: Number,
       default: 2,
@@ -82,6 +112,51 @@ const FranchiseSchema = new Schema<IFranchise>(
     contactPhone: {
       type: String,
       default: null,
+    },
+    vistaConfig: {
+      integrationType: {
+        type: String,
+        enum: ['DC_ENGINE_SOAP', 'ASMX_JSON', 'BOTH'],
+        default: 'DC_ENGINE_SOAP',
+      },
+      dcEngineUrl: {
+        type: String,
+        default: 'http://103.129.101.135/WSVistaDCEngine/DCEngineService.asmx',
+      },
+      endpointServerId: {
+        type: String,
+        default: '192.168.110.2',
+      },
+      asmxBaseUrl: {
+        type: String,
+        default: 'http://14.194.50.141',
+      },
+      licenseCode: {
+        type: String,
+        default: '',
+      },
+      workstationPrefixes: {
+        type: [String],
+        default: ['CPKHC', 'CPKHFC'],
+      },
+      glassItemIds: {
+        type: [String],
+        default: ['1'],
+      },
+    },
+    dashboardConfig: {
+      enabledModules: {
+        type: [String],
+        default: ['overview', 'movies', 'finance', 'offers'],
+      },
+      royaltyPercent: {
+        type: Number,
+        default: 5.0,
+      },
+      currency: {
+        type: String,
+        default: 'INR',
+      },
     },
   },
   {

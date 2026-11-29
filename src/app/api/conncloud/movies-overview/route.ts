@@ -1,71 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { queryVistaDCEngine, parseDiffgramTables } from '@/lib/vistaDCEngine';
+import { resolveFranchiseContext } from '@/lib/franchiseResolver';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
-
-const VISTA_DC_ENGINE_URL = 'http://103.129.101.135/WSVistaDCEngine/DCEngineService.asmx';
-const VISTA_ENDPOINT_SERVER_ID = '192.168.110.2';
-
-async function queryVistaDCEngine(sqlCmd: string): Promise<string> {
-  const soapPayload = `<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-  <soap:Body>
-    <GetList xmlns="http://vista.co.nz/WSVistaDCEngine">
-      <cinfo>
-        <AppId>CircuitStats</AppId>
-        <Stateful>false</Stateful>
-        <EndpointServerId>${VISTA_ENDPOINT_SERVER_ID}</EndpointServerId>
-      </cinfo>
-      <cmd>${sqlCmd.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</cmd>
-    </GetList>
-  </soap:Body>
-</soap:Envelope>`;
-
-  const response = await fetch(VISTA_DC_ENGINE_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'text/xml; charset=utf-8',
-      'SOAPAction': 'http://vista.co.nz/WSVistaDCEngine/GetList',
-    },
-    body: soapPayload,
-    signal: AbortSignal.timeout(12000),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Vista DC Engine HTTP ${response.status}`);
-  }
-
-  return response.text();
-}
-
-function parseDiffgramTables(xmlStr: string): Record<string, string>[] {
-  const rows: Record<string, string>[] = [];
-  const diffgramMatch = xmlStr.match(/<diffgr:diffgram[\s\S]*?<\/diffgr:diffgram>/i);
-  if (!diffgramMatch) return rows;
-
-  const tableRegex = /<Table\b[^>]*>([\s\S]*?)<\/Table>/gi;
-  let match;
-
-  while ((match = tableRegex.exec(diffgramMatch[0])) !== null) {
-    const tableContent = match[1];
-    const rowObj: Record<string, string> = {};
-    const fieldRegex = /<([a-zA-Z0-9_]+)>([^<]*)<\/\1>/g;
-    let fieldMatch;
-
-    while ((fieldMatch = fieldRegex.exec(tableContent)) !== null) {
-      rowObj[fieldMatch[1]] = fieldMatch[2];
-    }
-
-    if (Object.keys(rowObj).length > 0) {
-      rows.push(rowObj);
-    }
-  }
-
-  return rows;
-}
 
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: corsHeaders });
@@ -75,9 +16,15 @@ export async function GET(req: NextRequest) {
   try {
     const todayStr = new Date().toISOString().split('T')[0];
     const { searchParams } = new URL(req.url);
-    const cinemaId = searchParams.get('cinemaId') || 'c5';
+    const cinemaId = searchParams.get('franchiseCode') || searchParams.get('cinemaId') || 'c5';
     const fromDate = searchParams.get('fromDate') || '2026-11-01';
     const toDate = searchParams.get('toDate') || todayStr;
+
+    const franchise = await resolveFranchiseContext(cinemaId);
+    const vistaCfg = {
+      dcEngineUrl: franchise.vistaConfig.dcEngineUrl,
+      endpointServerId: franchise.vistaConfig.endpointServerId,
+    };
 
     // 1. Query Films in Screening with Performance from Vista
     const filmsSql = `
@@ -129,9 +76,9 @@ export async function GET(req: NextRequest) {
     `;
 
     const [filmsXml, ticketXml, sessionsXml] = await Promise.all([
-      queryVistaDCEngine(filmsSql).catch(() => ''),
-      queryVistaDCEngine(ticketSql).catch(() => ''),
-      queryVistaDCEngine(liveSessionsSql).catch(() => ''),
+      queryVistaDCEngine(filmsSql, vistaCfg).catch(() => ''),
+      queryVistaDCEngine(ticketSql, vistaCfg).catch(() => ''),
+      queryVistaDCEngine(liveSessionsSql, vistaCfg).catch(() => ''),
     ]);
 
     let filmRows = parseDiffgramTables(filmsXml);
@@ -157,7 +104,7 @@ export async function GET(req: NextRequest) {
         INNER JOIN tblFilm f WITH (NOLOCK) ON s.Film_strCode = f.Film_strCode
         ORDER BY s.Session_dtmBusinessDate DESC, s.Screen_bytNum ASC, s.Session_dtmRealShow ASC
       `;
-      const fallbackXml = await queryVistaDCEngine(fallbackRecentSql).catch(() => '');
+      const fallbackXml = await queryVistaDCEngine(fallbackRecentSql, vistaCfg).catch(() => '');
       sessionRows = parseDiffgramTables(fallbackXml);
     }
 
@@ -323,12 +270,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        source: 'Vista POS DCEngineService (Live SQL Database 103.129.101.135)',
+        source: `Vista POS DCEngineService (${franchise.name})`,
         cinema: {
-          cinemaId: 'CN01',
-          name: 'Connplex Smart Theatre - Ahilyanagar (Kohinoor)',
-          city: 'Ahilyanagar',
-          state: 'Maharashtra',
+          cinemaId: franchise.vistaCinemaId,
+          franchiseCode: franchise.franchiseCode,
+          name: franchise.name,
+          city: franchise.city,
+          state: franchise.state,
         },
         kpis: {
           filmsInScreening: movies.filter((m) => m.showsCount > 0).length,

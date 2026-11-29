@@ -1,72 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import FranchiseExpense from '@/models/FranchiseExpense';
+import { queryVistaDCEngine, parseDiffgramTables, buildWorkstationLikeClause } from '@/lib/vistaDCEngine';
+import { resolveFranchiseContext } from '@/lib/franchiseResolver';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
-
-const VISTA_DC_ENGINE_URL = 'http://103.129.101.135/WSVistaDCEngine/DCEngineService.asmx';
-const VISTA_ENDPOINT_SERVER_ID = '192.168.110.2';
-
-async function queryVistaDCEngine(sqlCmd: string): Promise<string> {
-  const soapPayload = `<?xml version="1.0" encoding="utf-8"?>
-<soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-  <soap:Body>
-    <GetList xmlns="http://vista.co.nz/WSVistaDCEngine">
-      <cinfo>
-        <AppId>CircuitStats</AppId>
-        <Stateful>false</Stateful>
-        <EndpointServerId>${VISTA_ENDPOINT_SERVER_ID}</EndpointServerId>
-      </cinfo>
-      <cmd>${sqlCmd.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</cmd>
-    </GetList>
-  </soap:Body>
-</soap:Envelope>`;
-
-  const response = await fetch(VISTA_DC_ENGINE_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'text/xml; charset=utf-8',
-      'SOAPAction': 'http://vista.co.nz/WSVistaDCEngine/GetList',
-    },
-    body: soapPayload,
-  });
-
-  if (!response.ok) {
-    throw new Error(`Vista DC Engine HTTP ${response.status}`);
-  }
-
-  return response.text();
-}
-
-function parseDiffgramTables(xmlStr: string): Record<string, string>[] {
-  const rows: Record<string, string>[] = [];
-  const diffgramMatch = xmlStr.match(/<diffgr:diffgram[\s\S]*?<\/diffgr:diffgram>/i);
-  if (!diffgramMatch) return rows;
-
-  const tableRegex = /<Table\b[^>]*>([\s\S]*?)<\/Table>/gi;
-  let match;
-
-  while ((match = tableRegex.exec(diffgramMatch[0])) !== null) {
-    const tableContent = match[1];
-    const rowObj: Record<string, string> = {};
-    const fieldRegex = /<([a-zA-Z0-9_]+)>([^<]*)<\/\1>/g;
-    let fieldMatch;
-
-    while ((fieldMatch = fieldRegex.exec(tableContent)) !== null) {
-      rowObj[fieldMatch[1]] = fieldMatch[2];
-    }
-
-    if (Object.keys(rowObj).length > 0) {
-      rows.push(rowObj);
-    }
-  }
-
-  return rows;
-}
 
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: corsHeaders });
@@ -76,9 +18,19 @@ export async function GET(req: NextRequest) {
   try {
     await connectToDatabase();
     const { searchParams } = new URL(req.url);
-    const cinemaId = searchParams.get('cinemaId') || 'c5';
+    const cinemaId = searchParams.get('franchiseCode') || searchParams.get('cinemaId') || 'c5';
     const fromDate = searchParams.get('fromDate') || '2026-11-01';
     const toDate = searchParams.get('toDate') || '2026-11-18';
+
+    const franchise = await resolveFranchiseContext(cinemaId);
+    const vistaCfg = {
+      dcEngineUrl: franchise.vistaConfig.dcEngineUrl,
+      endpointServerId: franchise.vistaConfig.endpointServerId,
+      workstationPrefixes: franchise.vistaConfig.workstationPrefixes || ['CPKHC', 'CPKHFC'],
+      glassItemIds: franchise.vistaConfig.glassItemIds || ['1'],
+    };
+    const wsClause = buildWorkstationLikeClause(vistaCfg.workstationPrefixes, 'i.Workstation_strCode');
+    const glassItemId = (vistaCfg.glassItemIds && vistaCfg.glassItemIds[0]) || '1';
 
     // 1. Fetch live Box Office & Session data from Vista POS
     const sessionSql = `
@@ -108,12 +60,12 @@ export async function GET(req: NextRequest) {
     const cafeSql = `
       SELECT 
         CONVERT(VARCHAR(10), CAST(DATEADD(hour, -6, i.TransI_dtmDateTime) AS DATE), 120) as Dt,
-        COUNT(DISTINCT CASE WHEN (i.Workstation_strCode LIKE 'CPKHC%' OR i.Workstation_strCode LIKE 'CPKHFC%') AND i.TransI_strType = 'S' THEN i.TransI_lgnNumber END) as CafeTrans,
-        SUM(CASE WHEN (i.Workstation_strCode LIKE 'CPKHC%' OR i.Workstation_strCode LIKE 'CPKHFC%') AND i.TransI_strType = 'S' AND i.TransI_curValueEach > 0 AND I.Item_strReport <> 'Y' THEN i.TransI_decNoOfItems ELSE 0 END) as ItemsSold,
-        ROUND(SUM(CASE WHEN (i.Workstation_strCode LIKE 'CPKHC%' OR i.Workstation_strCode LIKE 'CPKHFC%') AND i.TransI_strType = 'S' AND I.Item_strReport <> 'Y' THEN 
+        COUNT(DISTINCT CASE WHEN ${wsClause} AND i.TransI_strType = 'S' THEN i.TransI_lgnNumber END) as CafeTrans,
+        SUM(CASE WHEN ${wsClause} AND i.TransI_strType = 'S' AND i.TransI_curValueEach > 0 AND I.Item_strReport <> 'Y' THEN i.TransI_decNoOfItems ELSE 0 END) as ItemsSold,
+        ROUND(SUM(CASE WHEN ${wsClause} AND i.TransI_strType = 'S' AND I.Item_strReport <> 'Y' THEN 
           CASE WHEN i.TransI_strStatus != 'R' THEN i.TransI_curValueEach * i.TransI_decNoOfItems ELSE -(i.TransI_curValueEach * i.TransI_decNoOfItems) END
         ELSE 0 END), 0) as CafeCollection,
-        ROUND(SUM(CASE WHEN i.Item_strItemId = '1' THEN 
+        ROUND(SUM(CASE WHEN i.Item_strItemId = '${glassItemId}' THEN 
           CASE WHEN i.TransI_strStatus != 'R' THEN i.TransI_curValueEach * i.TransI_decNoOfItems ELSE -(i.TransI_curValueEach * i.TransI_decNoOfItems) END
         ELSE 0 END), 0) as Glass3DCollection
       FROM tblTrans_Inventory i WITH (NOLOCK)
@@ -124,9 +76,9 @@ export async function GET(req: NextRequest) {
     `;
 
     const [sessionXml, ticketXml, cafeXml] = await Promise.all([
-      queryVistaDCEngine(sessionSql).catch(() => ''),
-      queryVistaDCEngine(ticketSql).catch(() => ''),
-      queryVistaDCEngine(cafeSql).catch(() => ''),
+      queryVistaDCEngine(sessionSql, vistaCfg).catch(() => ''),
+      queryVistaDCEngine(ticketSql, vistaCfg).catch(() => ''),
+      queryVistaDCEngine(cafeSql, vistaCfg).catch(() => ''),
     ]);
 
     const sessionRows = parseDiffgramTables(sessionXml);
@@ -210,9 +162,12 @@ export async function GET(req: NextRequest) {
     const totalGSTPool = totalBoxTax + totalFnBTax;
     const totalNetCollections = totalGrossCollections - totalGSTPool;
 
-    // 3. Query real expenses from MongoDB
+    // 3. Query real expenses from MongoDB scoped to this franchise
+    const expenseCinemaIds = franchise.isAhilyanagar
+      ? ['c5', 'CN01', 'Ahilyanagar', 'FR-CL16', cinemaId]
+      : [franchise.franchiseCode, franchise.vistaCinemaId, franchise.locationKey, cinemaId];
     const expenseQuery: Record<string, any> = {
-      cinemaId: { $in: ['c5', 'CN01', 'Ahilyanagar', cinemaId] },
+      cinemaId: { $in: Array.from(new Set(expenseCinemaIds.filter(Boolean))) },
     };
     if (fromDate && toDate) {
       expenseQuery.date = { $gte: fromDate, $lte: toDate };
@@ -235,7 +190,7 @@ export async function GET(req: NextRequest) {
 
     // Royalty calculations
     const distributorFilmHire = Math.round((totalBoxRevenue - totalBoxTax) * 0.50);
-    const franchiseRoyaltyPercent = 5.0; // 5% franchise fee
+    const franchiseRoyaltyPercent = franchise.dashboardConfig?.royaltyPercent ?? 5.0; // 5% franchise fee
     const franchiseRoyaltyFee = Math.round(totalNetCollections * (franchiseRoyaltyPercent / 100));
 
     // Settlements breakdown (BookMyShow, Counter Cash, Web PG)
@@ -279,12 +234,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        source: 'Vista POS Live Engine (103.129.101.135) + MongoDB (franchise_expenses)',
+        source: `Vista POS Live Engine (${franchise.name}) + MongoDB (franchise_expenses)`,
         cinema: {
-          cinemaId: 'CN01',
-          name: 'Connplex Smart Theatre - Ahilyanagar (Kohinoor)',
-          city: 'Ahilyanagar',
-          state: 'Maharashtra',
+          cinemaId: franchise.vistaCinemaId,
+          franchiseCode: franchise.franchiseCode,
+          name: franchise.name,
+          city: franchise.city,
+          state: franchise.state,
         },
         dateRange: { fromDate, toDate },
         kpis: {

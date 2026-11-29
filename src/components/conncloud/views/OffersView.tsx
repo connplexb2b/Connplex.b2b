@@ -32,11 +32,47 @@ export default function OffersView({
   const [filterType, setFilterType] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Store data
+  // Store data + MongoDB API sync
   const [offers, setOffers] = useState<CinemaOffer[]>(() => {
     return ConnCloudStore.getOffers();
   });
   const cinemas = ConnCloudStore.getCinemas();
+
+  React.useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/franchise/offers?cinemaId=${encodeURIComponent(selectedCinemaId)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success || !Array.isArray(data.offers)) return;
+        const dbOffers: CinemaOffer[] = data.offers.map((o: any) => ({
+          offerId: o.offerId,
+          code: o.code,
+          title: o.title,
+          description: o.description,
+          discountType: o.discountType,
+          discountValue: o.discountValue,
+          minTicketsRequired: o.minTicketsRequired,
+          maxDiscountAmount: o.maxDiscountAmount,
+          cinemaId: o.cinemaId,
+          applicableDays: o.applicableDays,
+          validFrom: o.validFrom,
+          validUntil: o.validUntil,
+          usageLimit: o.usageLimit,
+          timesRedeemed: o.timesRedeemed || 0,
+          totalSavingsGranted: o.totalSavingsGranted || 0,
+          status: o.status,
+          bannerColor: 'from-blue-600 to-indigo-700',
+        }));
+        const storeOffers = ConnCloudStore.getOffers();
+        const dbCodes = new Set(dbOffers.map((d) => d.code));
+        const merged = [...dbOffers, ...storeOffers.filter((s) => !dbCodes.has(s.code))];
+        setOffers(merged);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCinemaId]);
 
   // Modal state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -97,14 +133,31 @@ export default function OffersView({
   };
 
   // Toggle Status
-  const handleToggleStatus = (offerId: string) => {
+  const handleToggleStatus = async (offerId: string) => {
+    try {
+      const res = await fetch('/api/franchise/offers', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ offerId }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.offer) {
+          setOffers((prev) =>
+            prev.map((o) => (o.offerId === offerId ? { ...o, status: data.offer.status } : o))
+          );
+          triggerNotification(`Offer ${offerId} status updated to ${data.offer.status}.`);
+          return;
+        }
+      }
+    } catch {}
     const newStatus = ConnCloudStore.toggleOfferStatus(offerId);
     setOffers(ConnCloudStore.getOffers());
     triggerNotification(`Offer ${offerId} status updated to ${newStatus}.`);
   };
 
   // Create Offer Submit
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.code || !form.title || !form.discountValue) return;
 
@@ -112,8 +165,7 @@ export default function OffersView({
     const minTickets = parseInt(form.minTicketsRequired, 10) || 1;
     const maxDiscount = parseFloat(form.maxDiscountAmount) || undefined;
     const usageLim = parseInt(form.usageLimit, 10) || 1000;
-
-    const newOffer = ConnCloudStore.addOffer({
+    const payload = {
       code: form.code.toUpperCase().trim(),
       title: form.title,
       description: form.description || 'Special cinema promotion.',
@@ -126,6 +178,47 @@ export default function OffersView({
       validFrom: form.validFrom || new Date().toISOString().split('T')[0],
       validUntil: form.validUntil || '2026-12-31',
       usageLimit: usageLim,
+    };
+
+    try {
+      const res = await fetch('/api/franchise/offers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data.success && data.offer) {
+        const created: CinemaOffer = {
+          ...payload,
+          offerId: data.offer.offerId,
+          timesRedeemed: 0,
+          totalSavingsGranted: 0,
+          status: 'Active',
+          bannerColor: 'from-blue-600 to-indigo-700',
+        };
+        setOffers((prev) => [created, ...prev]);
+        setIsCreateOpen(false);
+        setForm({
+          code: '',
+          title: '',
+          description: '',
+          discountType: 'Percentage',
+          discountValue: '',
+          minTicketsRequired: '2',
+          maxDiscountAmount: '150',
+          cinemaId: selectedCinemaId,
+          applicableDays: 'Weekdays Only',
+          validFrom: '',
+          validUntil: '',
+          usageLimit: '1000'
+        });
+        triggerNotification(`Launched promotional campaign "${created.code}"!`);
+        return;
+      }
+    } catch {}
+
+    const newOffer = ConnCloudStore.addOffer({
+      ...payload,
       status: 'Active',
       bannerColor: 'from-blue-600 to-indigo-700'
     });

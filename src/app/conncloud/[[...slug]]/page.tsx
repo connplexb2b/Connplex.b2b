@@ -30,6 +30,7 @@ import OffersView from '../../../components/conncloud/views/OffersView';
 import TrainingView from '../../../components/conncloud/views/TrainingView';
 import AhilyanagarFranchiseDashboard from '../../../components/conncloud/AhilyanagarFranchiseDashboard';
 import DataExtractionMatrix from '../../../components/conncloud/DataExtractionMatrix';
+import FranchiseAdminControlCenter from '../../../components/conncloud/views/FranchiseAdminControlCenter';
 
 // Central Relational Store import
 import { ConnCloudStore } from '../../../lib/conncloudData';
@@ -70,6 +71,26 @@ export default function ConnCloudPage() {
   const [cinemaSelectOpen, setCinemaSelectOpen] = useState(false);
   const [dateSelectOpen, setDateSelectOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [dynamicFranchises, setDynamicFranchises] = useState<{ franchiseCode: string; name: string }[]>([]);
+
+  const loadDynamicFranchises = async () => {
+    try {
+      const res = await fetch('/api/admin/franchises');
+      const data = await res.json();
+      if (data.success && Array.isArray(data.franchises)) {
+        setDynamicFranchises(
+          data.franchises.map((f: any) => ({
+            franchiseCode: f.franchiseCode,
+            name: f.name,
+          }))
+        );
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    loadDynamicFranchises();
+  }, []);
 
   const profileRef = useRef<HTMLDivElement>(null);
   const cinemaRef = useRef<HTMLDivElement>(null);
@@ -161,13 +182,32 @@ export default function ConnCloudPage() {
     setTimeout(() => setToast(null), 3000);
   };
 
-  // Sign-in
-  const handleLogin = (e: React.FormEvent) => {
+  // Sign-in (checks MongoDB FranchiseUser first, then Ahilyanagar/Corporate fallback)
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     setLoginError('');
 
-    setTimeout(() => {
+    try {
+      const res = await fetch('/api/franchisee/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ loginInput, password: passwordInput }),
+      });
+      const data = await res.json();
+      if (data.success && data.user) {
+        setIsAuthenticated(true);
+        setCurrentUser(data.user);
+        storeFranchiseeSession(data.user);
+        if (data.user.cinemaId && data.user.cinemaId !== 'all') {
+          setSelectedCinema(data.user.cinemaId);
+          localStorage.setItem('cc_selected_cinema', data.user.cinemaId);
+        }
+        triggerNotification(`Sign-in verified. Welcome, ${data.user.name}!`);
+      } else {
+        setLoginError(data.error || 'Invalid login email/contact or password credentials.');
+      }
+    } catch {
       const authRes = verifyFranchiseeCredentials(loginInput, passwordInput);
       if (authRes.success && authRes.user) {
         setIsAuthenticated(true);
@@ -180,8 +220,9 @@ export default function ConnCloudPage() {
       } else {
         setLoginError(authRes.error || 'Invalid login email/contact or password credentials.');
       }
+    } finally {
       setIsSubmitting(false);
-    }, 600);
+    }
   };
 
   // Sign-out
@@ -227,8 +268,9 @@ export default function ConnCloudPage() {
 
   // Sidebar navigation configuration
   const navigationItems = [
+    { name: 'Franchise Control Center', icon: 'fa-network-wired', route: '/conncloud/admin', badge: 'Admin' },
     { name: 'Dashboard', icon: 'fa-table-columns', route: '/conncloud/dashboard' },
-    { name: 'Ahilyanagar Franchise', icon: 'fa-building-columns', route: '/conncloud/ahilyanagar', badge: 'Live API' },
+    { name: 'Live Franchise Revenue', icon: 'fa-building-columns', route: '/conncloud/ahilyanagar', badge: 'Live API' },
     { name: 'Data Extraction Matrix', icon: 'fa-database', route: '/conncloud/data-extract', badge: '21 Matrix' },
     { name: 'Analytics', icon: 'fa-chart-line', route: '/conncloud/analytics', badge: 'New' },
     { name: 'Finance', icon: 'fa-indian-rupee-sign', route: '/conncloud/finance' },
@@ -267,13 +309,35 @@ export default function ConnCloudPage() {
   const renderActiveView = () => {
     const currentPath = activeTab || pathname || '/conncloud/dashboard';
 
+    if (currentPath.startsWith('/conncloud/admin')) {
+      return (
+        <FranchiseAdminControlCenter
+          onSelectFranchise={(code, targetRoute, name) => {
+            setSelectedCinema(code);
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('cc_selected_cinema', code);
+            }
+            handleNavClick(targetRoute || '/conncloud/ahilyanagar');
+            triggerNotification(`Switched to ${name || code} live dashboard.`);
+          }}
+          onFranchiseCreated={loadDynamicFranchises}
+          triggerNotification={triggerNotification}
+        />
+      );
+    }
     if (currentPath === '/conncloud' || currentPath === '/conncloud/dashboard' || currentPath.startsWith('/conncloud/dashboard/')) {
       return <DashboardView selectedCinemaId={selectedCinema} selectedDateRange={selectedDateRange} onNavigate={(r) => handleNavClick(r)} triggerNotification={triggerNotification} />;
     }
     if (currentPath.startsWith('/conncloud/ahilyanagar') || currentPath.startsWith('/conncloud/franchise-revenue')) {
+      const activeDynamic = dynamicFranchises.find((f) => f.franchiseCode === selectedCinema);
       return (
         <div className="space-y-6">
-          <AhilyanagarFranchiseDashboard onNotification={triggerNotification} defaultExpanded={true} />
+          <AhilyanagarFranchiseDashboard
+            cinemaId={selectedCinema === 'all' ? 'Ahilyanagar' : selectedCinema}
+            franchiseName={activeDynamic?.name}
+            onNotification={triggerNotification}
+            defaultExpanded={true}
+          />
         </div>
       );
     }
@@ -602,11 +666,17 @@ export default function ConnCloudPage() {
                 className="cc-btn cc-btn-outline py-1.5 text-xs flex items-center gap-1.5"
               >
                 <i className="fa-solid fa-building text-blue-400"></i>
-                <span>{selectedCinema === 'all' ? 'All Cinemas' : (ConnCloudStore.getCinemas().find(c => c?.cinemaId === selectedCinema)?.name || 'Ahilyanagar')}</span>
+                <span>
+                  {selectedCinema === 'all'
+                    ? 'All Cinemas'
+                    : (dynamicFranchises.find(f => f.franchiseCode === selectedCinema)?.name ||
+                       ConnCloudStore.getCinemas().find(c => c?.cinemaId === selectedCinema)?.name ||
+                       'Ahilyanagar')}
+                </span>
                 <i className="fa-solid fa-chevron-down text-[10px] text-gray-500"></i>
               </button>
               {cinemaSelectOpen && (
-                <div className="absolute top-full left-0 mt-2 bg-[#111827] border border-white/10 p-1.5 rounded-lg shadow-2xl w-56 z-50 flex flex-col gap-0.5 animate-dropdownFade">
+                <div className="absolute top-full left-0 mt-2 bg-[#111827] border border-white/10 p-1.5 rounded-lg shadow-2xl w-64 max-h-80 overflow-y-auto z-50 flex flex-col gap-0.5 animate-dropdownFade">
                   <button 
                     onClick={() => { 
                       setSelectedCinema('all'); 
@@ -618,6 +688,21 @@ export default function ConnCloudPage() {
                   >
                     All Cinemas
                   </button>
+                  {dynamicFranchises.map(f => (
+                    <button
+                      key={f.franchiseCode}
+                      onClick={() => {
+                        setSelectedCinema(f.franchiseCode);
+                        if (typeof window !== 'undefined') localStorage.setItem('cc_selected_cinema', f.franchiseCode);
+                        setCinemaSelectOpen(false);
+                        triggerNotification(`Selected ${f.name}`);
+                      }}
+                      className="p-2 text-left rounded hover:bg-white/5 text-xs text-amber-300 hover:text-white flex items-center justify-between"
+                    >
+                      <span className="truncate">{f.name}</span>
+                      <span className="text-[9px] text-gray-500 ml-1">{f.franchiseCode}</span>
+                    </button>
+                  ))}
                   {ConnCloudStore.getCinemas().filter(c => Boolean(c?.cinemaId)).map(c => (
                     <button
                       key={c.cinemaId}
