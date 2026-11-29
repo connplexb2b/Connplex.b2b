@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import './franchisee.css';
 import AhilyanagarApiIntegration from '../../components/conncloud/AhilyanagarApiIntegration';
 import AhilyanagarFranchiseDashboard from '../../components/conncloud/AhilyanagarFranchiseDashboard';
+import FranchiseAdminControlCenter from '../../components/conncloud/views/FranchiseAdminControlCenter';
 import ConnplexFranchiseRevenueDashboard from '../../components/franchisee/ConnplexFranchiseRevenueDashboard';
 import DataExtractionMatrix from '../../components/conncloud/DataExtractionMatrix';
 import GroupBookingView from '../../components/conncloud/views/GroupBookingView';
@@ -442,6 +443,42 @@ export default function FranchiseePortal() {
   const [liveAhilyanagarMetrics, setLiveAhilyanagarMetrics] = useState<Metric[] | null>(null);
   const [liveAhilyanagarScreens, setLiveAhilyanagarScreens] = useState<ScreenShow[] | null>(null);
   const [liveSyncLatencyMs, setLiveSyncLatencyMs] = useState<number | null>(null);
+  const [dynamicLocations, setDynamicLocations] = useState<Record<string, LocationConfig>>({});
+
+  const loadDynamicFranchises = async () => {
+    try {
+      const res = await fetch('/api/admin/franchises');
+      const data = await res.json();
+      if (data.success && Array.isArray(data.franchises)) {
+        const mapped: Record<string, LocationConfig> = {};
+        for (const f of data.franchises) {
+          if (!f?.franchiseCode || f.franchiseCode === 'FR-CL16') continue;
+          const base = LOCATIONS.ahilyanagar;
+          mapped[f.franchiseCode] = {
+            ...base,
+            id: f.franchiseCode,
+            name: f.name,
+            shortLabel: f.name,
+            fullName: f.name.toUpperCase(),
+            city: f.city || 'India',
+            state: f.state || 'India',
+            cinemaId: f.franchiseCode,
+            totalScreens: f.screenCount || 2,
+            totalSeats: f.totalSeatCapacity || 120,
+            partnerName: f.ownerName || `${f.name} Partner`,
+            partnerRole: 'Franchise Partner',
+            partnerInitials: (f.name || 'FR').slice(0, 2).toUpperCase(),
+            hasApiIntegration: true,
+          };
+        }
+        setDynamicLocations(mapped);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    loadDynamicFranchises();
+  }, []);
 
   useEffect(() => {
     if (selectedLocationKey !== 'ahilyanagar') return;
@@ -533,6 +570,7 @@ export default function FranchiseePortal() {
     if (!raw) return null;
     const lower = raw.trim().toLowerCase().replace(/[-_]/g, ' ');
     if (lower === 'dashboard' || lower === 'home') return 'Dashboard';
+    if (lower === 'admin' || lower === 'control center' || lower === 'franchise control center') return 'Franchise Control Center';
     if (lower === 'analytics' || lower === 'kpi' || lower === 'kpis') return 'Analytics';
     if (lower === 'finance' || lower === 'revenue' || lower === 'ledger') return 'Finance';
     if (lower === 'ticket sales' || lower === 'tickets' || lower === 'ticketing' || lower === 'box office') return 'Ticket Sales';
@@ -635,13 +673,34 @@ export default function FranchiseePortal() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Handle Login
-  const handleLogin = (e: React.FormEvent) => {
+  // Handle Login (checks MongoDB FranchiseUser first, then Ahilyanagar/Corporate fallback)
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     setLoginError('');
 
-    setTimeout(() => {
+    try {
+      const res = await fetch('/api/franchisee/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ loginInput, password }),
+      });
+      const data = await res.json();
+      if (data.success && data.user) {
+        setIsAuthenticated(true);
+        setCurrentUser(data.user);
+        storeFranchiseeSession(data.user);
+        const targetLoc = data.user.franchiseCode || data.user.locationKey;
+        if (targetLoc && (LOCATIONS[targetLoc] || dynamicLocations[targetLoc])) {
+          setSelectedLocationKey(targetLoc);
+        } else if (data.user.cinemaId && data.user.cinemaId !== 'all') {
+          setSelectedLocationKey(data.user.cinemaId);
+        }
+        showToast(`Signed in successfully! Welcome ${data.user.name}.`);
+      } else {
+        setLoginError(data.error || 'Invalid credentials. Check your email or username and password.');
+      }
+    } catch {
       const authRes = verifyFranchiseeCredentials(loginInput, password);
       if (authRes.success && authRes.user) {
         setIsAuthenticated(true);
@@ -654,8 +713,9 @@ export default function FranchiseePortal() {
       } else {
         setLoginError(authRes.error || 'Invalid credentials. Check your email or username and password.');
       }
+    } finally {
       setIsSubmitting(false);
-    }, 500);
+    }
   };
 
   // Quick Demo Credentials Autofill
@@ -690,7 +750,8 @@ export default function FranchiseePortal() {
     }, 3200);
   };
 
-  const currentLocation = LOCATIONS[selectedLocationKey] || LOCATIONS['ahilyanagar'];
+  const allLocations: Record<string, LocationConfig> = { ...LOCATIONS, ...dynamicLocations };
+  const currentLocation = allLocations[selectedLocationKey] || LOCATIONS['ahilyanagar'];
   const metrics: Metric[] = selectedLocationKey === 'ahilyanagar' && liveAhilyanagarMetrics
     ? liveAhilyanagarMetrics
     : currentLocation.metrics;
@@ -1112,6 +1173,7 @@ export default function FranchiseePortal() {
 
   // VisionOS Spatial Nav Items for Left Floating Capsule Dock (All 22 Modules)
   const dockNavItems = [
+    { name: 'Franchise Control Center', icon: 'fa-network-wired', label: 'Control Center (Admin)' },
     { name: 'Dashboard', icon: 'fa-house', label: 'Dashboard' },
     { name: 'Analytics', icon: 'fa-chart-line', label: 'Analytics' },
     { name: 'Finance', icon: 'fa-indian-rupee-sign', label: 'Finance' },
@@ -1307,7 +1369,7 @@ export default function FranchiseePortal() {
                   <div style={{ fontSize: '10px', color: '#94a3b8', textTransform: 'uppercase', padding: '6px 8px', fontWeight: 800, borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
                     Switch Cinema Property
                   </div>
-                  {Object.values(LOCATIONS).map((loc) => (
+                  {Object.values(allLocations).map((loc) => (
                     <button
                       key={loc.id}
                       type="button"
@@ -1376,6 +1438,24 @@ export default function FranchiseePortal() {
           {/* ================================================================
               VIEW 1: DASHBOARD (Executive Cockpit & Summary)
              ================================================================ */}
+          {activeTab === 'Franchise Control Center' && (
+            <div className="fra-page-view-container">
+              <FranchiseAdminControlCenter
+                onSelectFranchise={(code, targetRoute, name) => {
+                  loadDynamicFranchises();
+                  setSelectedLocationKey(code);
+                  if (targetRoute?.includes('movies')) handleNavClick('Movies');
+                  else if (targetRoute?.includes('finance')) handleNavClick('Finance');
+                  else if (targetRoute?.includes('offers')) handleNavClick('Offers');
+                  else handleNavClick('Finance');
+                  showToast(`Switched to ${name || code} live dashboard.`);
+                }}
+                onFranchiseCreated={loadDynamicFranchises}
+                triggerNotification={showToast}
+              />
+            </div>
+          )}
+
           {activeTab === 'Dashboard' && (
             <div className="fra-page-view-container">
               {/* Welcome Hero Banner Tile */}
@@ -2062,10 +2142,12 @@ export default function FranchiseePortal() {
                 />
               </div>
 
-              {/* Ahilyanagar Specialized Views & Raw API Console */}
-              {selectedLocationKey === 'ahilyanagar' && (
+              {/* Ahilyanagar & Provisioned Franchise Live Revenue Console */}
+              {(selectedLocationKey === 'ahilyanagar' || Boolean(dynamicLocations[selectedLocationKey])) && (
                 <div className="space-y-4">
                   <AhilyanagarFranchiseDashboard 
+                    cinemaId={selectedLocationKey === 'ahilyanagar' ? 'Ahilyanagar' : currentLocation.cinemaId}
+                    franchiseName={selectedLocationKey === 'ahilyanagar' ? undefined : currentLocation.name}
                     onNotification={showToast} 
                     defaultExpanded={true} 
                   />
