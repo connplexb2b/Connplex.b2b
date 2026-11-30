@@ -5,7 +5,13 @@ export interface IVistaConfig {
   dcEngineUrl: string;
   endpointServerId: string;
   asmxBaseUrl?: string;
+  vistaWebServiceUrl?: string;
+  vistaWebServiceIp?: string;
   licenseCode?: string;
+  websiteLicenseNumber?: string;
+  vistaCentralLicenseNo?: string;
+  cinemaBranchCode?: string;
+  vistaCentralBranchCode?: string;
   workstationPrefixes?: string[];
   glassItemIds?: string[];
 }
@@ -131,7 +137,31 @@ const FranchiseSchema = new Schema<IFranchise>(
         type: String,
         default: 'http://14.194.50.141',
       },
+      vistaWebServiceUrl: {
+        type: String,
+        default: '',
+      },
+      vistaWebServiceIp: {
+        type: String,
+        default: '',
+      },
       licenseCode: {
+        type: String,
+        default: '',
+      },
+      websiteLicenseNumber: {
+        type: String,
+        default: '',
+      },
+      vistaCentralLicenseNo: {
+        type: String,
+        default: '',
+      },
+      cinemaBranchCode: {
+        type: String,
+        default: '',
+      },
+      vistaCentralBranchCode: {
         type: String,
         default: '',
       },

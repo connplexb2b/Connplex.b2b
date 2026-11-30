@@ -3,6 +3,7 @@ import { connectToDatabase } from '@/lib/db';
 import FranchiseExpense from '@/models/FranchiseExpense';
 import { queryVistaDCEngine, parseDiffgramTables, buildWorkstationLikeClause } from '@/lib/vistaDCEngine';
 import { resolveFranchiseContext } from '@/lib/franchiseResolver';
+import { fetchVistaAsmxRevenue } from '@/lib/vistaCentralAsmx';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -23,6 +24,106 @@ export async function GET(req: NextRequest) {
     const toDate = searchParams.get('toDate') || '2026-11-18';
 
     const franchise = await resolveFranchiseContext(cinemaId);
+
+    // Non-Ahilyanagar franchises use Vista Central ASMX + scoped MongoDB expenses
+    if (!franchise.isAhilyanagar && franchise.vistaConfig.integrationType === 'ASMX_JSON') {
+      const asmxData = await fetchVistaAsmxRevenue(
+        franchise.vistaCinemaId,
+        fromDate,
+        toDate,
+        franchise.vistaConfig.asmxBaseUrl
+      );
+      const dailyBreakdown = Array.isArray(asmxData?.DailyBreakdown) ? asmxData.DailyBreakdown : [];
+      const dayOfWeekNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const revenueLedger = dailyBreakdown.map((d: any) => {
+        const boxRevenue = Number(d.TicketRevenue) || 0;
+        const cafeRevenue = Number(d.FnBRevenue) || 0;
+        const totalGross = boxRevenue + cafeRevenue;
+        const boxTax = Math.round(boxRevenue * 0.18);
+        const cafeTax = Math.round(cafeRevenue * 0.05);
+        const taxCollected = boxTax + cafeTax;
+        const netRevenue = totalGross - taxCollected;
+        return {
+          date: d.Date,
+          day: dayOfWeekNames[new Date(d.Date).getDay()] || 'Mon',
+          admits: Number(d.TicketsSold) || 0,
+          boxRevenue,
+          cafeRevenue,
+          glass3dRevenue: 0,
+          totalGross,
+          taxCollected,
+          netRevenue,
+          distributorRoyalty: Math.round((boxRevenue - boxTax) * 0.5),
+          transBox: 0,
+          transCafe: 0,
+        };
+      });
+
+      const s = asmxData?.Summary || {};
+      const totalBoxRevenue = Number(s.TotalTicketRevenue) || revenueLedger.reduce((a: number, r: any) => a + r.boxRevenue, 0);
+      const totalFnBRevenue = Number(s.TotalFnBRevenue) || revenueLedger.reduce((a: number, r: any) => a + r.cafeRevenue, 0);
+      const totalTicketsSold = Number(s.TotalTicketsSold) || revenueLedger.reduce((a: number, r: any) => a + r.admits, 0);
+      const totalGrossCollections = totalBoxRevenue + totalFnBRevenue;
+      const totalBoxTax = Math.round(totalBoxRevenue * 0.18);
+      const totalFnBTax = Math.round(totalFnBRevenue * 0.05);
+      const totalGSTPool = totalBoxTax + totalFnBTax;
+      const totalNetCollections = totalGrossCollections - totalGSTPool;
+
+      const expensesList = await FranchiseExpense.find({
+        cinemaId: { $in: [franchise.franchiseCode, franchise.vistaCinemaId, franchise.locationKey, cinemaId] },
+        ...(fromDate && toDate ? { date: { $gte: fromDate, $lte: toDate } } : {}),
+      }).sort({ date: -1 }).lean();
+
+      const approvedExpenses = expensesList
+        .filter((e: any) => e.status === 'Approved' || e.status === 'Paid')
+        .reduce((sum: number, e: any) => sum + (e.amount || 0), 0);
+      const pendingExpenses = expensesList
+        .filter((e: any) => e.status === 'Pending')
+        .reduce((sum: number, e: any) => sum + (e.amount || 0), 0);
+      const totalTaxPaidOnExpenses = expensesList.reduce((sum: number, e: any) => sum + (e.tax || 0), 0);
+      const operatingNetProfit = totalNetCollections - approvedExpenses;
+      const franchiseRoyaltyPercent = franchise.dashboardConfig?.royaltyPercent ?? 5.0;
+
+      return NextResponse.json(
+        {
+          success: true,
+          source: `Vista Central ASMX (${franchise.vistaCinemaId}) + MongoDB (franchise_expenses)`,
+          cinema: {
+            cinemaId: franchise.vistaCinemaId,
+            franchiseCode: franchise.franchiseCode,
+            name: franchise.name,
+            city: franchise.city,
+            state: franchise.state,
+          },
+          dateRange: { fromDate, toDate },
+          kpis: {
+            grossCollections: totalGrossCollections,
+            ticketRevenue: totalBoxRevenue,
+            fnbRevenue: totalFnBRevenue,
+            glass3dRevenue: 0,
+            ticketsSold: totalTicketsSold,
+            gstPoolCollected: totalGSTPool,
+            boxTaxCollected: totalBoxTax,
+            fnbTaxCollected: totalFnBTax,
+            netCollections: totalNetCollections,
+            grossExpenses: approvedExpenses,
+            pendingExpenses,
+            taxPaidOnExpenses: totalTaxPaidOnExpenses,
+            operatingNetProfit,
+            distributorRoyalty: Math.round((totalBoxRevenue - totalBoxTax) * 0.5),
+            franchiseRoyalty: Math.round(totalNetCollections * (franchiseRoyaltyPercent / 100)),
+            franchiseRoyaltyPercent: `${franchiseRoyaltyPercent}%`,
+            netProfitMarginPercent: totalGrossCollections > 0 ? parseFloat(((operatingNetProfit / totalGrossCollections) * 100).toFixed(1)) : 0,
+          },
+          settlements: [],
+          budgetLimits: [],
+          expenses: expensesList,
+          revenueLedger,
+        },
+        { headers: corsHeaders }
+      );
+    }
+
     const vistaCfg = {
       dcEngineUrl: franchise.vistaConfig.dcEngineUrl,
       endpointServerId: franchise.vistaConfig.endpointServerId,

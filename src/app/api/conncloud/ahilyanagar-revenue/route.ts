@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryVistaDCEngine, parseDiffgramTables, buildWorkstationLikeClause } from '@/lib/vistaDCEngine';
 import { resolveFranchiseContext } from '@/lib/franchiseResolver';
+import { fetchVistaAsmxRevenue } from '@/lib/vistaCentralAsmx';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -55,6 +56,49 @@ async function handleRevenueRequest({
 
   try {
     const franchise = await resolveFranchiseContext(CinemaID);
+
+    // Non-Ahilyanagar franchises use Vista Central ASMX JSON (14.194.50.141/api.asmx)
+    if (!franchise.isAhilyanagar && franchise.vistaConfig.integrationType === 'ASMX_JSON') {
+      const asmxData = await fetchVistaAsmxRevenue(
+        franchise.vistaCinemaId,
+        from,
+        to,
+        franchise.vistaConfig.asmxBaseUrl
+      );
+      const summary = asmxData?.Summary || {
+        TotalGrossRevenue: 0,
+        TotalTicketRevenue: 0,
+        TotalFnBRevenue: 0,
+        TotalTicketsSold: 0,
+        TotalFnBItemsSold: 0,
+        OverallATP: 0,
+        OverallSPH: 0,
+        FnBToBoxOfficeRatioPercent: 0,
+      };
+      const daily = Array.isArray(asmxData?.DailyBreakdown) ? asmxData.DailyBreakdown : [];
+      return NextResponse.json(
+        {
+          Status: '1',
+          msg: `Live data fetched from Vista Central ASMX for ${franchise.name} (${franchise.vistaCinemaId})`,
+          isLive: true,
+          source: `Vista Central ASMX (${franchise.vistaCinemaId})`,
+          data: {
+            Cinema: {
+              CinemaId: franchise.vistaCinemaId,
+              FranchiseCode: franchise.franchiseCode,
+              CinemaName: franchise.name,
+              City: franchise.city,
+              State: franchise.state,
+            },
+            DateRange: { FromDate: from, ToDate: to },
+            Summary: summary,
+            DailyBreakdown: daily,
+          },
+        },
+        { headers: corsHeaders }
+      );
+    }
+
     const vistaCfg = {
       dcEngineUrl: franchise.vistaConfig.dcEngineUrl,
       endpointServerId: franchise.vistaConfig.endpointServerId,

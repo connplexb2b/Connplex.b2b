@@ -4,6 +4,7 @@ import Franchise from '@/models/Franchise';
 import FranchiseUser from '@/models/FranchiseUser';
 import { hashPassword } from '@/lib/passwordAuth';
 import { AHILYANAGAR_DC_ENGINE_CONFIG } from '@/lib/vistaDCEngine';
+import { lookupVistaCinema } from '@/lib/vistaCentralAsmx';
 
 function slugifyKey(input: string): string {
   return input
@@ -119,8 +120,13 @@ export async function POST(req: NextRequest) {
     const state = String(body.state || 'India').trim();
 
     const dcEngineUrl = String(body.dcEngineUrl || AHILYANAGAR_DC_ENGINE_CONFIG.dcEngineUrl).trim();
+    const asmxBaseUrl = String(body.asmxBaseUrl || 'http://14.194.50.141').trim();
+    const vistaMatch = await lookupVistaCinema(key, asmxBaseUrl);
+    const isAhilyanagarKey = key === '192.168.110.2' || key.toUpperCase() === 'CN01' || key === '7329';
+    const integrationType = isAhilyanagarKey ? 'DC_ENGINE_SOAP' : 'ASMX_JSON';
     const endpointServerId = String(body.endpointServerId || key).trim();
-    const vistaCinemaId = String(body.vistaCinemaId || key).trim();
+    const vistaCinemaId = String(body.vistaCinemaId || vistaMatch?.Cinema_strID || key).trim();
+    const licenseCode = String(body.licenseCode || vistaMatch?.License_strCode || key).trim();
     const workstationPrefixes = Array.isArray(body.workstationPrefixes)
       ? body.workstationPrefixes
       : typeof body.workstationPrefixes === 'string' && body.workstationPrefixes.trim()
@@ -149,11 +155,11 @@ export async function POST(req: NextRequest) {
       contactEmail: ownerEmail,
       contactPhone: ownerPhone,
       vistaConfig: {
-        integrationType: 'DC_ENGINE_SOAP',
+        integrationType,
         dcEngineUrl,
         endpointServerId,
-        asmxBaseUrl: String(body.asmxBaseUrl || 'http://14.194.50.141').trim(),
-        licenseCode: String(body.licenseCode || key).trim(),
+        asmxBaseUrl,
+        licenseCode,
         workstationPrefixes,
         glassItemIds: ['1'],
       },

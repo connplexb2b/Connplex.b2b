@@ -469,6 +469,13 @@ export default function FranchiseePortal() {
             partnerRole: 'Franchise Partner',
             partnerInitials: (f.name || 'FR').slice(0, 2).toUpperCase(),
             hasApiIntegration: true,
+            screens: [],
+            metrics: base.metrics.map((m) => ({ ...m, value: '₹0', trend: 'Live', sparkline: [0, 0, 0, 0, 0, 0, 0] })),
+            events: [],
+            campaigns: [],
+            newsList: [
+              { tag: 'LIVE', title: `${f.name} connected via Vista (${f.vistaCinemaId || f.provisionKey || f.franchiseCode})`, time: 'Just now' }
+            ],
           };
         }
         setDynamicLocations(mapped);
@@ -481,7 +488,8 @@ export default function FranchiseePortal() {
   }, []);
 
   useEffect(() => {
-    if (selectedLocationKey !== 'ahilyanagar') return;
+    const isDynamic = Boolean(dynamicLocations[selectedLocationKey]);
+    if (selectedLocationKey !== 'ahilyanagar' && !isDynamic) return;
     let cancelled = false;
 
     const formatInrShort = (val: number) => {
@@ -495,10 +503,17 @@ export default function FranchiseePortal() {
     const loadAhilyanagarLive = async () => {
       const t0 = performance.now();
       const todayStr = new Date().toISOString().split('T')[0];
+      const targetCode = selectedLocationKey === 'ahilyanagar' ? 'FR-CL16' : selectedLocationKey;
+      const targetCinemaParam = selectedLocationKey === 'ahilyanagar' ? 'c5' : selectedLocationKey;
       try {
-        const [summaryRes, moviesRes] = await Promise.all([
-          fetch('/api/v1/franchise-dashboard/summary?franchiseCode=FR-CL16').then(r => r.ok ? r.json() : null).catch(() => null),
-          fetch(`/api/conncloud/movies-overview?cinemaId=c5&fromDate=${todayStr}&toDate=${todayStr}`).then(r => r.ok ? r.json() : null).catch(() => null),
+        const [summaryRes, moviesRes, revRes] = await Promise.all([
+          selectedLocationKey === 'ahilyanagar'
+            ? fetch(`/api/v1/franchise-dashboard/summary?franchiseCode=${encodeURIComponent(targetCode)}`).then(r => r.ok ? r.json() : null).catch(() => null)
+            : Promise.resolve(null),
+          fetch(`/api/conncloud/movies-overview?cinemaId=${encodeURIComponent(targetCinemaParam)}&fromDate=${todayStr}&toDate=${todayStr}`).then(r => r.ok ? r.json() : null).catch(() => null),
+          isDynamic
+            ? fetch(`/api/conncloud/ahilyanagar-revenue?CinemaID=${encodeURIComponent(targetCinemaParam)}&FromDate=${todayStr}&ToDate=${todayStr}`).then(r => r.ok ? r.json() : null).catch(() => null)
+            : Promise.resolve(null),
         ]);
         if (cancelled) return;
         setLiveSyncLatencyMs(Math.max(1, Math.round(performance.now() - t0)));
@@ -514,28 +529,37 @@ export default function FranchiseePortal() {
             totalSeats: Number(s.capacity) || 60,
           }));
           setLiveAhilyanagarScreens(mappedScreens);
+        } else if (isDynamic) {
+          setLiveAhilyanagarScreens([]);
         }
 
-        // Map live KPI metrics from franchise-dashboard summary + movies-overview fallback
+        // Map live KPI metrics
         const k = summaryRes?.data?.kpis;
         const mtd = summaryRes?.data?.mtd;
         const ch = summaryRes?.data?.channels;
         const mk = moviesRes?.kpis;
+        const rs = revRes?.data?.Summary;
 
-        const todayRev = (k?.totalGrossRevenue && k.totalGrossRevenue > 0) ? k.totalGrossRevenue : (mk?.totalCinemaBoxOffice || 0);
-        const admissions = (k?.ticketsSold && k.ticketsSold > 0) ? k.ticketsSold : (mk?.totalAdmissions || 0);
-        const occupancy = (k?.occupancyPercentage && k.occupancyPercentage > 0) ? k.occupancyPercentage : (mk?.avgSeatOccupancy || 0);
+        const todayRev = (k?.totalGrossRevenue && k.totalGrossRevenue > 0)
+          ? k.totalGrossRevenue
+          : (rs?.TotalGrossRevenue || mk?.totalCinemaBoxOffice || 0);
+        const admissions = (k?.ticketsSold && k.ticketsSold > 0)
+          ? k.ticketsSold
+          : (rs?.TotalTicketsSold || mk?.totalAdmissions || 0);
+        const occupancy = (k?.occupancyPercentage && k.occupancyPercentage > 0)
+          ? k.occupancyPercentage
+          : (mk?.avgSeatOccupancy || 0);
         const atp = (k?.averageTicketPrice && k.averageTicketPrice > 0)
           ? k.averageTicketPrice
-          : (admissions > 0 ? Math.round(todayRev / admissions) : 0);
-        const sph = k?.spendPerHead || 0;
-        const fnbRev = k?.fnbRevenue || 0;
+          : (rs?.OverallATP || (admissions > 0 ? Math.round(todayRev / admissions) : 0));
+        const sph = k?.spendPerHead || rs?.OverallSPH || 0;
+        const fnbRev = k?.fnbRevenue || rs?.TotalFnBRevenue || 0;
         const mtdRev = mtd?.totalGrossRevenue || todayRev;
         const dod = typeof k?.dayOnDayGrowthPercent === 'number' ? `${k.dayOnDayGrowthPercent >= 0 ? '+' : ''}${k.dayOnDayGrowthPercent}%` : 'Live';
         const isDodUp = k?.isGrowthPositive !== false;
 
-        if (summaryRes?.data || moviesRes?.success) {
-          const base = LOCATIONS.ahilyanagar.metrics;
+        if (summaryRes?.data || moviesRes?.success || revRes?.data) {
+          const base = (dynamicLocations[selectedLocationKey] || LOCATIONS.ahilyanagar).metrics;
           const onlineRev = (ch?.bookMyShowRevenue || 0) + (ch?.websiteRevenue || 0);
           const counterRev = ch?.counterRevenue || 0;
           setLiveAhilyanagarMetrics([
@@ -547,20 +571,20 @@ export default function FranchiseePortal() {
             { ...base[5], value: `${occupancy}%` },
             { ...base[6], value: `₹${Math.round(atp)}` },
             { ...base[7], value: `₹${Math.round(sph)}` },
-            { ...base[8], value: onlineRev > 0 ? formatInrShort(onlineRev) : base[8].value },
-            { ...base[9], value: counterRev > 0 ? formatInrShort(counterRev) : base[9].value },
-            { ...base[10], value: fnbRev > 0 ? formatInrShort(fnbRev) : base[10].value },
+            { ...base[8], value: onlineRev > 0 ? formatInrShort(onlineRev) : '₹0' },
+            { ...base[9], value: counterRev > 0 ? formatInrShort(counterRev) : '₹0' },
+            { ...base[10], value: fnbRev > 0 ? formatInrShort(fnbRev) : '₹0' },
             base[11],
           ]);
         }
       } catch (err) {
-        console.error('Failed to load live Ahilyanagar dashboard:', err);
+        console.error('Failed to load live franchise dashboard:', err);
       }
     };
 
     loadAhilyanagarLive();
     return () => { cancelled = true; };
-  }, [selectedLocationKey]);
+  }, [selectedLocationKey, dynamicLocations]);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const locationDropdownRef = useRef<HTMLDivElement>(null);
@@ -752,10 +776,11 @@ export default function FranchiseePortal() {
 
   const allLocations: Record<string, LocationConfig> = { ...LOCATIONS, ...dynamicLocations };
   const currentLocation = allLocations[selectedLocationKey] || LOCATIONS['ahilyanagar'];
-  const metrics: Metric[] = selectedLocationKey === 'ahilyanagar' && liveAhilyanagarMetrics
+  const isLiveTenant = selectedLocationKey === 'ahilyanagar' || Boolean(dynamicLocations[selectedLocationKey]);
+  const metrics: Metric[] = isLiveTenant && liveAhilyanagarMetrics
     ? liveAhilyanagarMetrics
     : currentLocation.metrics;
-  const shows: ScreenShow[] = selectedLocationKey === 'ahilyanagar' && liveAhilyanagarScreens
+  const shows: ScreenShow[] = isLiveTenant && liveAhilyanagarScreens
     ? liveAhilyanagarScreens
     : currentLocation.screens;
   const events: EventItem[] = currentLocation.events;
