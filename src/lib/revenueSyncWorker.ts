@@ -9,6 +9,7 @@ import { ReconciliationAudit } from '../models/ReconciliationAudit';
 import { defaultVistaClient, VistaClient } from './vistaClient';
 import { MASTER_FRANCHISES } from './franchiseMasterData';
 import { getIndianBusinessDate, resolveDatePreset } from './dateUtils';
+import { fetchVistaAsmxLiveSessionMetrics } from './vistaCentralAsmx';
 
 // Verified MTD Base Data has been removed to prevent generating fake fallback numbers.
 // Live sync directly queries Vista POS without mock overrides.
@@ -107,7 +108,7 @@ export class RevenueSyncWorker {
             }
           }
 
-          // 2. Multi-day range or fallback: use GetFranchiseRevenueDashboard
+          // 2. Multi-day range or fallback: use GetFranchiseRevenueDashboard, then Session_AreaCount + Price
           if (!fetchedFromLive) {
             const resp = await this.vista.getFranchiseRevenueDashboard(
               franchise.vistaCinemaId,
@@ -117,6 +118,17 @@ export class RevenueSyncWorker {
             if (resp?.data?.DailyBreakdown?.length) {
               dailyItems = resp.data.DailyBreakdown;
               fetchedFromLive = true;
+            } else if (franchise.franchiseCode !== 'FR-CL16') {
+              const asmxLive = await fetchVistaAsmxLiveSessionMetrics(
+                franchise.vistaCinemaId,
+                range.startDate,
+                range.endDate,
+                franchise.vistaConfig?.asmxBaseUrl
+              );
+              if (asmxLive?.DailyBreakdown?.length) {
+                dailyItems = asmxLive.DailyBreakdown;
+                fetchedFromLive = true;
+              }
             }
           }
         } catch (apiErr: any) {

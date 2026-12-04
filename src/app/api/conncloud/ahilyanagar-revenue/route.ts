@@ -59,108 +59,145 @@ async function handleRevenueRequest({
   try {
     const franchise = await resolveFranchiseContext(CinemaID);
 
-    // Non-Ahilyanagar franchises: prefer synced Vista POS records in MongoDB, then fall back to Vista Central ASMX
+    // Non-Ahilyanagar franchises: fetch both saved MongoDB day-wise history AND live Vista Central ASMX,
+    // auto-persisting live days into MongoDB so old and new days accumulate seamlessly.
     if (!franchise.isAhilyanagar && franchise.vistaConfig.integrationType === 'ASMX_JSON') {
-      try {
-        await connectToDatabase();
-        const syncedDocs = await DailyFranchiseRevenue.find({
-          franchiseCode: franchise.franchiseCode,
-          businessDate: { $gte: from, $lte: to },
-        })
-          .sort({ businessDate: 1 })
-          .lean();
+      const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const todayIst = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
-        if (syncedDocs.length > 0) {
-          const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-          const dailyBreakdown = syncedDocs.map((d: any) => ({
-            Date: d.businessDate,
-            Day: dayNames[new Date(d.businessDate).getDay()] || 'Mon',
-            TicketsSold: d.ticketsSold || 0,
-            OccupancyPercent: d.occupancyPercentage || 0,
-            DailyATP: d.averageTicketPrice || 0,
-            DailySPH: d.spendPerHead || 0,
-            DailySPHIncludingOSV: d.spendPerHead || 0,
-            FnBItemsSold: 0,
-            CafeTransactions: 0,
-            BoxTransactions: 0,
-            ItemsPerTransaction: 0,
-            IPH: 0,
-            AVT: 0,
-            ASR: '0%',
-            TSR: '0%',
-            TicketRevenue: d.ticketRevenue || 0,
-            NetTicketRevenue: d.ticketRevenue || 0,
-            FnBRevenue: d.fnbRevenue || 0,
-            Glass3DRevenue: 0,
-            TotalDailyRevenue: d.totalGrossRevenue || 0,
-            isLiveVista: true,
-          }));
+      const [dbDocs, asmxData] = await Promise.all([
+        (async () => {
+          try {
+            await connectToDatabase();
+            return await DailyFranchiseRevenue.find({
+              franchiseCode: franchise.franchiseCode,
+              businessDate: { $gte: from, $lte: to },
+            })
+              .sort({ businessDate: 1 })
+              .lean();
+          } catch (err) {
+            console.warn('[ahilyanagar-revenue] MongoDB lookup failed:', err);
+            return [];
+          }
+        })(),
+        fetchVistaAsmxLiveSessionMetrics(
+          franchise.vistaCinemaId,
+          from,
+          to,
+          franchise.vistaConfig.asmxBaseUrl
+        ).catch((err) => {
+          console.warn('[ahilyanagar-revenue] Vista ASMX live fetch failed:', err);
+          return null;
+        }),
+      ]);
 
-          const totalTicketsSold = dailyBreakdown.reduce((s, x) => s + x.TicketsSold, 0);
-          const totalTicketRevenue = dailyBreakdown.reduce((s, x) => s + x.TicketRevenue, 0);
-          const totalFnBRevenue = dailyBreakdown.reduce((s, x) => s + x.FnBRevenue, 0);
-          const totalGrossRevenue = totalTicketRevenue + totalFnBRevenue;
-
-          return NextResponse.json(
-            {
-              Status: '1',
-              msg: `Synced POS data loaded for ${franchise.name} (${franchise.vistaCinemaId})`,
-              isLive: true,
-              source: `Synced Vista POS (${franchise.vistaCinemaId})`,
-              data: {
-                Cinema: {
-                  CinemaId: franchise.vistaCinemaId,
-                  FranchiseCode: franchise.franchiseCode,
-                  CinemaName: franchise.name,
-                  City: franchise.city,
-                  State: franchise.state,
-                },
-                DateRange: { FromDate: from, ToDate: to },
-                Summary: {
-                  TotalGrossRevenue: totalGrossRevenue,
-                  TotalTicketRevenue: totalTicketRevenue,
-                  TotalFnBRevenue: totalFnBRevenue,
-                  Total3DGlassRevenue: 0,
-                  TotalTicketsSold: totalTicketsSold,
-                  TotalFnBItemsSold: 0,
-                  OverallATP: totalTicketsSold > 0 ? parseFloat((totalTicketRevenue / totalTicketsSold).toFixed(2)) : 0,
-                  OverallSPH: totalTicketsSold > 0 ? parseFloat((totalFnBRevenue / totalTicketsSold).toFixed(2)) : 0,
-                  FnBToBoxOfficeRatioPercent:
-                    totalTicketRevenue > 0 ? parseFloat(((totalFnBRevenue / totalTicketRevenue) * 100).toFixed(2)) : 0,
-                },
-                DailyBreakdown: dailyBreakdown,
-              },
-            },
-            { headers: corsHeaders }
-          );
-        }
-      } catch (dbErr) {
-        console.warn('[ahilyanagar-revenue] Synced POS lookup failed, falling back to ASMX:', dbErr);
+      const dbByDate = new Map<string, any>();
+      for (const d of dbDocs as any[]) {
+        if (d?.businessDate) dbByDate.set(d.businessDate, d);
       }
 
-      const asmxData = await fetchVistaAsmxLiveSessionMetrics(
-        franchise.vistaCinemaId,
-        from,
-        to,
-        franchise.vistaConfig.asmxBaseUrl
-      );
-      const summary = asmxData?.Summary || {
-        TotalGrossRevenue: 0,
-        TotalTicketRevenue: 0,
-        TotalFnBRevenue: 0,
-        TotalTicketsSold: 0,
-        TotalFnBItemsSold: 0,
-        OverallATP: 0,
-        OverallSPH: 0,
-        FnBToBoxOfficeRatioPercent: 0,
-      };
-      const daily = Array.isArray(asmxData?.DailyBreakdown) ? asmxData.DailyBreakdown : [];
+      const liveList: any[] = Array.isArray(asmxData?.DailyBreakdown) ? asmxData.DailyBreakdown : [];
+
+      // Auto-persist live days (up to today) into MongoDB so historical day-wise data is never lost
+      if (liveList.length > 0) {
+        try {
+          await connectToDatabase();
+          for (const item of liveList) {
+            if (!item.Date || item.Date > todayIst) continue;
+            const existing = dbByDate.get(item.Date);
+            // Preserve F&B if a full POS sync already populated it
+            const fnbRev = existing && existing.fnbRevenue > 0 ? existing.fnbRevenue : item.FnBRevenue || 0;
+            const ticketRev = item.TicketRevenue || 0;
+            const totalGross = ticketRev + fnbRev;
+            const tickets = item.TicketsSold || 0;
+
+            await DailyFranchiseRevenue.findOneAndUpdate(
+              { franchiseCode: franchise.franchiseCode, businessDate: item.Date },
+              {
+                $set: {
+                  franchiseCode: franchise.franchiseCode,
+                  vistaCinemaId: franchise.vistaCinemaId,
+                  businessDate: item.Date,
+                  totalGrossRevenue: totalGross,
+                  ticketRevenue: ticketRev,
+                  fnbRevenue: fnbRev,
+                  counterRevenue: Math.max(0, ticketRev - ((existing?.bookMyShowRevenue || 0) + (existing?.websiteRevenue || 0))),
+                  ticketsSold: tickets,
+                  occupancyPercentage: item.OccupancyPercent || 0,
+                  averageTicketPrice: tickets > 0 ? parseFloat((ticketRev / tickets).toFixed(2)) : 0,
+                  spendPerHead: tickets > 0 ? parseFloat((fnbRev / tickets).toFixed(2)) : 0,
+                  fnbToBoxOfficeRatioPercent: ticketRev > 0 ? parseFloat(((fnbRev / ticketRev) * 100).toFixed(2)) : 0,
+                  isReconciled: true,
+                  reconciliationStatus: 'RECONCILED',
+                  lastSyncedAt: new Date(),
+                },
+                $inc: { syncVersion: 1 },
+              },
+              { upsert: true }
+            );
+          }
+        } catch (persistErr) {
+          console.warn('[ahilyanagar-revenue] Auto-persist to MongoDB failed:', persistErr);
+        }
+      }
+
+      // Merge saved MongoDB history + live Vista Central days
+      const mergedByDate = new Map<string, any>();
+      for (const d of dbDocs as any[]) {
+        mergedByDate.set(d.businessDate, {
+          Date: d.businessDate,
+          Day: dayNames[new Date(d.businessDate).getDay()] || 'Mon',
+          TicketsSold: d.ticketsSold || 0,
+          OccupancyPercent: d.occupancyPercentage || 0,
+          DailyATP: d.averageTicketPrice || 0,
+          DailySPH: d.spendPerHead || 0,
+          DailySPHIncludingOSV: d.spendPerHead || 0,
+          FnBItemsSold: 0,
+          CafeTransactions: 0,
+          BoxTransactions: 0,
+          ItemsPerTransaction: 0,
+          IPH: 0,
+          AVT: 0,
+          ASR: '0%',
+          TSR: '0%',
+          TicketRevenue: d.ticketRevenue || 0,
+          NetTicketRevenue: d.ticketRevenue || 0,
+          FnBRevenue: d.fnbRevenue || 0,
+          Glass3DRevenue: 0,
+          TotalDailyRevenue: d.totalGrossRevenue || 0,
+          isLiveVista: true,
+        });
+      }
+
+      for (const item of liveList) {
+        const prev = mergedByDate.get(item.Date);
+        const fnbRev = prev && prev.FnBRevenue > 0 ? prev.FnBRevenue : item.FnBRevenue || 0;
+        const ticketRev = item.TicketRevenue || 0;
+        const tickets = item.TicketsSold || 0;
+        mergedByDate.set(item.Date, {
+          ...item,
+          FnBRevenue: fnbRev,
+          TotalDailyRevenue: ticketRev + fnbRev,
+          DailySPH: tickets > 0 ? parseFloat((fnbRev / tickets).toFixed(2)) : 0,
+        });
+      }
+
+      const daily = Array.from(mergedByDate.values()).sort((a, b) => a.Date.localeCompare(b.Date));
+      const totalTicketsSold = daily.reduce((s, d) => s + (d.TicketsSold || 0), 0);
+      const totalTicketRevenue = daily.reduce((s, d) => s + (d.TicketRevenue || 0), 0);
+      const totalFnBRevenue = daily.reduce((s, d) => s + (d.FnBRevenue || 0), 0);
+      const totalGrossRevenue = totalTicketRevenue + totalFnBRevenue;
+      const avgOcc =
+        daily.length > 0
+          ? parseFloat((daily.reduce((s, d) => s + (d.OccupancyPercent || 0), 0) / daily.length).toFixed(1))
+          : asmxData?.Summary?.OverallOccupancyPercent || 0;
+
       return NextResponse.json(
         {
           Status: '1',
-          msg: `Live data fetched from Vista Central ASMX for ${franchise.name} (${franchise.vistaCinemaId})`,
+          msg: `Day-wise data synced & merged for ${franchise.name} (${franchise.vistaCinemaId})`,
           isLive: true,
-          source: `Vista Central ASMX (${franchise.vistaCinemaId})`,
+          source: `Vista Central ASMX + MongoDB History (${franchise.vistaCinemaId})`,
           data: {
             Cinema: {
               CinemaId: franchise.vistaCinemaId,
@@ -170,7 +207,19 @@ async function handleRevenueRequest({
               State: franchise.state,
             },
             DateRange: { FromDate: from, ToDate: to },
-            Summary: summary,
+            Summary: {
+              TotalGrossRevenue: totalGrossRevenue,
+              TotalTicketRevenue: totalTicketRevenue,
+              TotalFnBRevenue: totalFnBRevenue,
+              Total3DGlassRevenue: 0,
+              TotalTicketsSold: totalTicketsSold,
+              TotalFnBItemsSold: 0,
+              OverallATP: totalTicketsSold > 0 ? parseFloat((totalTicketRevenue / totalTicketsSold).toFixed(2)) : 0,
+              OverallSPH: totalTicketsSold > 0 ? parseFloat((totalFnBRevenue / totalTicketsSold).toFixed(2)) : 0,
+              OverallOccupancyPercent: avgOcc,
+              FnBToBoxOfficeRatioPercent:
+                totalTicketRevenue > 0 ? parseFloat(((totalFnBRevenue / totalTicketRevenue) * 100).toFixed(2)) : 0,
+            },
             DailyBreakdown: daily,
           },
         },

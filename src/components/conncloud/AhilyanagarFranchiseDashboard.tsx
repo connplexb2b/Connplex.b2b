@@ -106,6 +106,11 @@ export default function AhilyanagarFranchiseDashboard({
   const handleDatabaseSync = async () => {
     setIsSyncing(true);
     try {
+      if (cinemaId !== 'Ahilyanagar' && cinemaId !== 'c5') {
+        await fetchData();
+        notify(`Live day-wise POS sync completed for ${franchiseName || cinemaId}`);
+        return;
+      }
       const resp = await fetch('/api/franchise/ahilyanagar/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
