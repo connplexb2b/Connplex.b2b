@@ -4357,36 +4357,6 @@ export default function FranchiseePortal() {
         </div>
       )}
 
-      {/* 4. Bottom Floating Capsule Location Dock (Exact Match to Reference Image's "Living Room / Bedroom" Pill Dock) */}
-      <nav className="fra-floating-bottom-dock" aria-label="Cinema Property Switcher Dock">
-        {Object.values(LOCATIONS).map((loc) => {
-          const isSelected = selectedLocationKey === loc.id;
-          return (
-            <button
-              key={loc.id}
-              type="button"
-              className={`fra-bottom-dock-pill ${isSelected ? 'active' : ''}`}
-              onClick={() => {
-                setSelectedLocationKey(loc.id);
-                showToast(`Switched active cinema to ${loc.name}`);
-              }}
-            >
-              <i className="fa-solid fa-film" style={{ fontSize: '10px' }}></i>
-              <span>{loc.name}</span>
-            </button>
-          );
-        })}
-
-        <button 
-          type="button" 
-          className="fra-bottom-dock-plus" 
-          title="All 6 Cinema Properties Active"
-          onClick={() => showToast('All 6 Connplex Cinema Properties are online and synchronized.')}
-        >
-          <i className="fa-solid fa-plus"></i>
-        </button>
-      </nav>
-
     </div>
   );
 }
