@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Connplex Partner Console",
+    "slug": "connplex-partner-console",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.connplex.partnerconsole"
+    },
+    "android": {
+      "package": "com.connplex.partnerconsole",
+      "adaptiveIcon": {
+        "backgroundColor": "#0E0E11"
+      }
+    },
+    "plugins": []
+  }
+}

@@ -42,3 +42,7 @@ next-env.d.ts
 
 public/downloads/
 *.dll
+
+node_modules/
+/mobile-app/.expo/
+/mobile-app/dist/
