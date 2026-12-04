@@ -1,4 +1,5 @@
 // Centralized Franchisee and ConnCloud Authentication Module
+import { VISTA_CINEMA_REGISTRY } from './vistaCinemaRegistry';
 
 export interface FranchiseeUser {
   id: string;
@@ -129,6 +130,40 @@ export function verifyFranchiseeCredentials(
         };
       }
     }
+  }
+
+  // 4. Check all 53 Vista Registry Cinemas (e.g. cn42 / adani-shantigram@theconnplex.com with cn42@6445)
+  const regMatch = VISTA_CINEMA_REGISTRY.find(
+    (c) =>
+      c.vistaCinemaId.toLowerCase() === sanitizedLogin ||
+      c.franchiseCode.toLowerCase() === sanitizedLogin ||
+      c.locationKey.toLowerCase() === sanitizedLogin ||
+      `${c.locationKey.toLowerCase()}@theconnplex.com` === sanitizedLogin
+  );
+  if (regMatch) {
+    const expectedPass = `${regMatch.vistaCinemaId.toLowerCase()}@${regMatch.licenseCode}`;
+    if (
+      sanitizedPass.toLowerCase() === expectedPass ||
+      sanitizedPass === 'Connplex@123' ||
+      sanitizedPass === 'Jahnvi@04'
+    ) {
+      return {
+        success: true,
+        user: {
+          id: `usr_${regMatch.franchiseCode.toLowerCase()}_${regMatch.licenseCode}`,
+          name: `${regMatch.city} Partner`,
+          role: 'Franchise Partner',
+          initials: regMatch.city.slice(0, 2).toUpperCase(),
+          email: `${regMatch.locationKey}@theconnplex.com`,
+          contact: '',
+          cinemaId: regMatch.franchiseCode,
+          cinemaName: regMatch.name,
+          locationKey: regMatch.franchiseCode,
+          locationTitle: regMatch.name,
+        },
+      };
+    }
+    return { success: false, error: `Invalid password for ${regMatch.name}.` };
   }
 
   return { success: false, error: 'Invalid credentials. Check your email/contact number and password.' };
