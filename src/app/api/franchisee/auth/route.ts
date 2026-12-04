@@ -5,6 +5,16 @@ import Franchise from '@/models/Franchise';
 import { verifyPassword } from '@/lib/passwordAuth';
 import { verifyFranchiseeCredentials } from '@/lib/franchiseeAuth';
 
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: corsHeaders });
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -12,7 +22,7 @@ export async function POST(req: NextRequest) {
     const password = String(body.password || '').trim();
 
     if (!loginInput || !password) {
-      return NextResponse.json({ success: false, error: 'Login ID and password are required.' }, { status: 400 });
+      return NextResponse.json({ success: false, error: 'Login ID and password are required.' }, { status: 400, headers: corsHeaders });
     }
 
     // 1. Check MongoDB FranchiseUser collection first
@@ -28,28 +38,31 @@ export async function POST(req: NextRequest) {
         dbUser.lastLoginAt = new Date();
         await dbUser.save();
 
-        return NextResponse.json({
-          success: true,
-          user: {
-            id: dbUser.userId,
-            name: dbUser.name,
-            role: dbUser.role === 'CORPORATE_ADMIN' ? 'Franchise Partner & Super Admin' : 'Franchise Partner',
-            initials: dbUser.name
-              .split(' ')
-              .map((w: string) => w[0])
-              .join('')
-              .slice(0, 2)
-              .toUpperCase(),
-            email: dbUser.email,
-            contact: (franchise as any)?.contactPhone || '',
-            cinemaId: dbUser.franchiseCode,
-            franchiseCode: dbUser.franchiseCode,
-            cinemaName: (franchise as any)?.name || dbUser.franchiseCode,
-            locationKey: (franchise as any)?.locationKey || dbUser.franchiseCode.toLowerCase(),
-            locationTitle: (franchise as any)?.name || dbUser.franchiseCode,
-            permissions: dbUser.permissions,
+        return NextResponse.json(
+          {
+            success: true,
+            user: {
+              id: dbUser.userId,
+              name: dbUser.name,
+              role: dbUser.role === 'CORPORATE_ADMIN' ? 'Franchise Partner & Super Admin' : 'Franchise Partner',
+              initials: dbUser.name
+                .split(' ')
+                .map((w: string) => w[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase(),
+              email: dbUser.email,
+              contact: (franchise as any)?.contactPhone || '',
+              cinemaId: dbUser.franchiseCode,
+              franchiseCode: dbUser.franchiseCode,
+              cinemaName: (franchise as any)?.name || dbUser.franchiseCode,
+              locationKey: (franchise as any)?.locationKey || dbUser.franchiseCode.toLowerCase(),
+              locationTitle: (franchise as any)?.name || dbUser.franchiseCode,
+              permissions: dbUser.permissions,
+            },
           },
-        });
+          { headers: corsHeaders }
+        );
       }
     } catch (dbErr) {
       console.warn('[POST /api/franchisee/auth] DB lookup skipped:', dbErr);
@@ -58,17 +71,17 @@ export async function POST(req: NextRequest) {
     // 2. Fallback to existing Ahilyanagar & corporate auth (preserves 100% backward compatibility)
     const fallback = verifyFranchiseeCredentials(loginInput, password);
     if (fallback.success && fallback.user) {
-      return NextResponse.json({ success: true, user: fallback.user });
+      return NextResponse.json({ success: true, user: fallback.user }, { headers: corsHeaders });
     }
 
     return NextResponse.json(
       { success: false, error: fallback.error || 'Invalid credentials.' },
-      { status: 401 }
+      { status: 401, headers: corsHeaders }
     );
   } catch (error: any) {
     return NextResponse.json(
       { success: false, error: error.message || 'Authentication failed' },
-      { status: 500 }
+      { status: 500, headers: corsHeaders }
     );
   }
 }
