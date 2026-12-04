@@ -161,9 +161,9 @@ export async function resolveFranchiseContext(
       vistaConfig: isAhilya
         ? AHILYANAGAR_DEFAULT.vistaConfig
         : {
-            integrationType: 'ASMX_JSON',
-            dcEngineUrl: AHILYANAGAR_DC_ENGINE_CONFIG.dcEngineUrl,
-            endpointServerId: regMatch.licenseCode,
+            integrationType: regMatch.integrationType,
+            dcEngineUrl: regMatch.dcEngineUrl,
+            endpointServerId: AHILYANAGAR_DC_ENGINE_CONFIG.endpointServerId,
             asmxBaseUrl: 'http://14.194.50.141',
             licenseCode: regMatch.licenseCode,
             workstationPrefixes: ['CPKHC', 'CPKHFC'],

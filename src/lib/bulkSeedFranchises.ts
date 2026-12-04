@@ -43,9 +43,9 @@ export async function seedAllRegistryFranchises(): Promise<BulkSeedResult> {
           glassItemIds: ['1'],
         }
       : {
-          integrationType: 'ASMX_JSON' as const,
-          dcEngineUrl: AHILYANAGAR_DC_ENGINE_CONFIG.dcEngineUrl,
-          endpointServerId: entry.licenseCode,
+          integrationType: entry.integrationType,
+          dcEngineUrl: entry.dcEngineUrl,
+          endpointServerId: AHILYANAGAR_DC_ENGINE_CONFIG.endpointServerId,
           asmxBaseUrl: 'http://14.194.50.141',
           licenseCode: entry.licenseCode,
           workstationPrefixes: ['CPKHC', 'CPKHFC'],

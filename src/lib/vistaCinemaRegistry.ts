@@ -10,6 +10,8 @@ export interface VistaCinemaSeedEntry {
   state: string;
   locationKey: string;
   status: 'ACTIVE' | 'INACTIVE';
+  dcEngineUrl: string;
+  integrationType: 'DC_ENGINE_SOAP' | 'ASMX_JSON';
 }
 
 function deriveCity(name: string): string {
@@ -90,17 +92,85 @@ const RAW_CINEMAS: Array<[string, string, string, string?, string?]> = [
   ['CN96', 'CONNPLEX LUXURIANCE CINEMAS: SOLAPUR', '6477', 'Solapur', 'Maharashtra'],
 ];
 
+const CINEMA_POS_HOSTS: Record<string, string> = {
+  CN01: '103.129.101.135',
+  CN02: '115.244.37.131',
+  CN03: '103.250.147.196',
+  CN04: '103.249.232.120',
+  CN05: '180.211.125.178',
+  CN06: '103.1.100.80',
+  CN07: '103.190.6.175',
+  CN08: '110.225.252.23',
+  CN09: '103.30.117.139:8080',
+  CN10: '103.30.118.2',
+  CN11: '122.174.67.162',
+  CN12: '122.176.210.173',
+  CN13: '47.247.146.130',
+  CN14: '223.235.16.166',
+  CN15: '115.247.197.206',
+  CN16: '113.20.19.204',
+  CN17: '223.235.70.128',
+  CN18: '137.97.244.10',
+  CN19: '61.2.224.215',
+  CN20: '103.176.208.7',
+  CN21: '103.30.118.163',
+  CN22: '202.142.85.202',
+  CN23: '137.97.251.170',
+  CN24: '103.250.155.132',
+  CN25: '49.207.44.186',
+  CN26: '116.193.134.135',
+  CN27: '123.253.14.156',
+  CN28: '27.116.52.154',
+  CN29: '182.77.60.235',
+  CN30: '103.169.178.107',
+  CN31: '103.30.118.31',
+  CN32: '103.112.10.156',
+  CN33: '223.235.16.193',
+  CN34: '103.155.74.30',
+  CN35: '43.228.97.61',
+  CN36: '103.199.201.199',
+  CN37: '103.82.81.217',
+  CN38: '103.199.203.168',
+  CN39: '103.252.53.136',
+  CN40: '122.172.240.20',
+  CN41: '103.76.208.194',
+  CN42: '122.185.211.6',
+  CN43: '43.251.74.110',
+  CN44: '117.223.149.133',
+  CN45: '223.235.247.60',
+  CN46: '182.65.36.40',
+  CN47: '122.160.144.228:8080',
+  CN91: '175.111.135.248',
+  CN92: '182.64.234.158',
+  CN93: '103.136.91.73',
+  CN94: '110.227.223.253',
+  CN95: '103.225.177.234',
+  CN96: '103.71.65.58',
+};
+
+const DC_ENGINE_VERIFIED_IDS = new Set([
+  'CN01', 'CN02', 'CN03', 'CN04', 'CN05', 'CN06', 'CN08', 'CN09', 'CN10', 'CN11',
+  'CN12', 'CN14', 'CN15', 'CN17', 'CN18', 'CN19', 'CN20', 'CN21', 'CN24', 'CN26',
+  'CN27', 'CN28', 'CN32', 'CN33', 'CN35', 'CN37', 'CN38', 'CN41', 'CN43', 'CN44',
+  'CN45', 'CN46', 'CN47', 'CN91', 'CN92', 'CN93', 'CN94', 'CN95', 'CN96',
+]);
+
 export const VISTA_CINEMA_REGISTRY: VistaCinemaSeedEntry[] = RAW_CINEMAS.map(
-  ([vistaCinemaId, name, licenseCode, city, state]) => ({
-    vistaCinemaId,
-    franchiseCode: vistaCinemaId === 'CN01' ? 'FR-CL16' : `FR-${vistaCinemaId}`,
-    name,
-    licenseCode,
-    city: city || deriveCity(name),
-    state: state || 'India',
-    locationKey: vistaCinemaId === 'CN01' ? 'ahilyanagar' : slugifyCinema(vistaCinemaId, name),
-    status: name.toLowerCase().includes('(inactive)') ? 'INACTIVE' : 'ACTIVE',
-  })
+  ([vistaCinemaId, name, licenseCode, city, state]) => {
+    const host = CINEMA_POS_HOSTS[vistaCinemaId] || '103.129.101.135';
+    return {
+      vistaCinemaId,
+      franchiseCode: vistaCinemaId === 'CN01' ? 'FR-CL16' : `FR-${vistaCinemaId}`,
+      name,
+      licenseCode,
+      city: city || deriveCity(name),
+      state: state || 'India',
+      locationKey: vistaCinemaId === 'CN01' ? 'ahilyanagar' : slugifyCinema(vistaCinemaId, name),
+      status: name.toLowerCase().includes('(inactive)') ? 'INACTIVE' : 'ACTIVE',
+      dcEngineUrl: `http://${host}/WSVistaDCEngine/DCEngineService.asmx`,
+      integrationType: DC_ENGINE_VERIFIED_IDS.has(vistaCinemaId) ? 'DC_ENGINE_SOAP' : 'ASMX_JSON',
+    };
+  }
 );
 
 export function findVistaRegistryEntry(identifier?: string | null): VistaCinemaSeedEntry | undefined {
