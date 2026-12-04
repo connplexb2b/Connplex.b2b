@@ -109,12 +109,12 @@ export function FinanceScreen({
                 style={[
                   styles.presetChip,
                   {
-                    backgroundColor: active ? accent : theme.card2,
-                    borderColor: active ? accent : theme.line2,
+                    backgroundColor: active ? theme.gold : theme.card2,
+                    borderColor: active ? theme.gold : theme.line2,
                   },
                 ]}
               >
-                <Text style={{ color: active ? '#fff' : theme.ink2, fontSize: 12, fontWeight: '700' }}>
+                <Text style={{ color: active ? theme.ongold : theme.ink2, fontSize: 12, fontWeight: '700' }}>
                   {p}
                 </Text>
               </TouchableOpacity>

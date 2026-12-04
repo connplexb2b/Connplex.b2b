@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ViewStyle, StyleProp } from 'react-native';
-import Svg, { Path, Circle, Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
+import Svg, { Path, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { ThemePalette } from '../theme/tokens';
 
 export function Card({
@@ -18,7 +18,7 @@ export function Card({
         styles.card,
         {
           backgroundColor: theme.card,
-          borderColor: theme.line,
+          borderColor: theme.line2,
         },
         style,
       ]}
@@ -29,30 +29,27 @@ export function Card({
 }
 
 export function GradientBanner({
-  accent,
   theme,
   children,
   style,
 }: {
-  accent: string;
+  accent?: string;
   theme: ThemePalette;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
-  const isDark = theme.mode === 'dark';
   return (
-    <View style={[styles.bannerWrap, { borderColor: `${accent}44` }, style]}>
-      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
-        <Defs>
-          <LinearGradient id="heroGrad" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0%" stopColor={accent} stopOpacity={isDark ? '0.26' : '0.14'} />
-            <Stop offset="55%" stopColor={theme.card} stopOpacity="1" />
-            <Stop offset="100%" stopColor={theme.card2} stopOpacity="1" />
-          </LinearGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height="100%" rx={24} fill="url(#heroGrad)" />
-      </Svg>
-      <View style={styles.bannerInner}>{children}</View>
+    <View
+      style={[
+        styles.bannerWrap,
+        {
+          backgroundColor: theme.card,
+          borderColor: theme.line,
+        },
+        style,
+      ]}
+    >
+      {children}
     </View>
   );
 }
@@ -67,12 +64,12 @@ export function Tag({
   tone?: 'default' | 'good' | 'warn' | 'crit' | 'info' | 'accent';
 }) {
   const map = {
-    default: { bg: theme.card2, fg: theme.ink2, br: theme.line },
-    good: { bg: theme.goodb, fg: theme.good, br: 'transparent' },
-    warn: { bg: theme.warnb, fg: theme.warn, br: 'transparent' },
-    crit: { bg: theme.critb, fg: theme.crit, br: 'transparent' },
-    info: { bg: theme.infob, fg: theme.info, br: 'transparent' },
-    accent: { bg: `${theme.gold}22`, fg: theme.goldt, br: 'transparent' },
+    default: { bg: theme.card2, fg: theme.ink2, br: theme.line2 },
+    good: { bg: theme.goodb, fg: theme.good, br: 'rgba(52,211,153,0.35)' },
+    warn: { bg: theme.warnb, fg: theme.warn, br: 'rgba(251,191,36,0.35)' },
+    crit: { bg: theme.critb, fg: theme.crit, br: 'rgba(248,113,113,0.35)' },
+    info: { bg: theme.infob, fg: theme.info, br: 'rgba(56,189,248,0.35)' },
+    accent: { bg: 'rgba(245,176,65,0.15)', fg: theme.goldt, br: 'rgba(245,176,65,0.35)' },
   }[tone];
 
   return (
@@ -110,7 +107,7 @@ export function Sparkline({
   values,
   color,
   width = 110,
-  height = 32,
+  height = 28,
 }: {
   values: number[];
   color: string;
@@ -134,13 +131,13 @@ export function Sparkline({
     <Svg width={width} height={height} style={{ marginTop: 8 }}>
       <Defs>
         <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0%" stopColor={color} stopOpacity="0.32" />
+          <Stop offset="0%" stopColor={color} stopOpacity="0.28" />
           <Stop offset="100%" stopColor={color} stopOpacity="0.0" />
         </LinearGradient>
       </Defs>
       <Path d={area} fill={`url(#${gradId})`} />
-      <Path d={d} fill="none" stroke={color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
-      <Circle cx={last.x} cy={last.y} r={3} fill={color} />
+      <Path d={d} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+      <Circle cx={last.x} cy={last.y} r={2.8} fill={color} />
     </Svg>
   );
 }
@@ -185,7 +182,7 @@ export function PillButton({
 }) {
   return (
     <TouchableOpacity
-      activeOpacity={0.86}
+      activeOpacity={0.85}
       onPress={onPress}
       style={[
         styles.pillBtn,
@@ -203,16 +200,13 @@ export function PillButton({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 22,
+    borderRadius: 18,
     borderWidth: 1,
     padding: 16,
   },
   bannerWrap: {
-    borderRadius: 24,
+    borderRadius: 20,
     borderWidth: 1,
-    overflow: 'hidden',
-  },
-  bannerInner: {
     padding: 18,
   },
   tag: {
@@ -225,7 +219,7 @@ const styles = StyleSheet.create({
   tagText: {
     fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 0.7,
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
   barTrack: {
@@ -248,9 +242,9 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   pillBtn: {
-    height: 42,
+    height: 40,
     paddingHorizontal: 16,
-    borderRadius: 999,
+    borderRadius: 12,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -258,7 +252,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   pillBtnText: {
-    fontSize: 13.5,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

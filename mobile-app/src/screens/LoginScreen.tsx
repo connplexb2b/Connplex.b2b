@@ -10,8 +10,7 @@ import {
   Platform,
   ScrollView,
 } from 'react-native';
-import Svg, { Defs, RadialGradient, Stop, Rect } from 'react-native-svg';
-import { Mail, Lock, Eye, EyeOff, ArrowRight, Sparkles } from 'lucide-react-native';
+import { Mail, Lock, Eye, EyeOff, ArrowRight } from 'lucide-react-native';
 import { ThemePalette } from '../theme/tokens';
 import { AuthUser, loginFranchisee } from '../services/api';
 
@@ -61,17 +60,6 @@ export function LoginScreen({
       style={[styles.container, { backgroundColor: theme.bg }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {/* Subtle Ambient Glow */}
-      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" pointerEvents="none">
-        <Defs>
-          <RadialGradient id="lgGlow" cx="20%" cy="10%" r="65%">
-            <Stop offset="0%" stopColor={theme.gold} stopOpacity={theme.mode === 'dark' ? '0.22' : '0.12'} />
-            <Stop offset="100%" stopColor={theme.bg} stopOpacity="0" />
-          </RadialGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height="100%" fill="url(#lgGlow)" />
-      </Svg>
-
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.inner}>
           <View style={styles.brandRow}>
@@ -79,27 +67,20 @@ export function LoginScreen({
               <Text style={styles.logoText}>C</Text>
             </View>
             <View>
-              <Text style={[styles.brandName, { color: theme.ink }]}>CONNPLEX</Text>
-              <Text style={[styles.brandSub, { color: theme.goldt }]}>PARTNER CONSOLE</Text>
+              <Text style={[styles.brandName, { color: theme.ink }]}>Connplex</Text>
+              <Text style={[styles.brandSub, { color: theme.mute }]}>Partner Console</Text>
             </View>
           </View>
 
-          <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.line2 }]}>
-            <View style={[styles.pillBadge, { backgroundColor: `${theme.gold}1A` }]}>
-              <Sparkles size={13} color={theme.goldt} />
-              <Text style={{ color: theme.goldt, fontSize: 11, fontWeight: '700', letterSpacing: 0.6 }}>
-                LIVE VISTA POS TELEMETRY
-              </Text>
-            </View>
-
-            <Text style={[styles.heading, { color: theme.ink }]}>Welcome back</Text>
+          <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.line }]}>
+            <Text style={[styles.heading, { color: theme.ink }]}>Sign in</Text>
             <Text style={[styles.subtitle, { color: theme.ink2 }]}>
-              Sign in with your cinema credentials to view live box office, F&amp;B, and schedules.
+              Enter your cinema username or email to access live box office and operations.
             </Text>
 
             <View style={styles.field}>
-              <Text style={[styles.label, { color: theme.mute }]}>CINEMA USERNAME OR EMAIL</Text>
-              <View style={[styles.inputWrap, { backgroundColor: theme.bg2, borderColor: theme.line2 }]}>
+              <Text style={[styles.label, { color: theme.ink2 }]}>Username or Email</Text>
+              <View style={[styles.inputWrap, { backgroundColor: theme.bg2, borderColor: theme.line }]}>
                 <Mail size={17} color={theme.mute} />
                 <TextInput
                   style={[styles.input, { color: theme.ink }]}
@@ -117,8 +98,8 @@ export function LoginScreen({
             </View>
 
             <View style={styles.field}>
-              <Text style={[styles.label, { color: theme.mute }]}>PASSWORD</Text>
-              <View style={[styles.inputWrap, { backgroundColor: theme.bg2, borderColor: theme.line2 }]}>
+              <Text style={[styles.label, { color: theme.ink2 }]}>Password</Text>
+              <View style={[styles.inputWrap, { backgroundColor: theme.bg2, borderColor: theme.line }]}>
                 <Lock size={17} color={theme.mute} />
                 <TextInput
                   style={[styles.input, { color: theme.ink }]}
@@ -151,17 +132,17 @@ export function LoginScreen({
               style={[styles.submitBtn, { backgroundColor: theme.gold, opacity: loading ? 0.7 : 1 }]}
             >
               {loading ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color={theme.ongold} />
               ) : (
                 <>
-                  <Text style={styles.submitText}>Sign in to Console</Text>
-                  <ArrowRight size={18} color="#FFFFFF" />
+                  <Text style={[styles.submitText, { color: theme.ongold }]}>Sign In to Portal</Text>
+                  <ArrowRight size={18} color={theme.ongold} />
                 </>
               )}
             </TouchableOpacity>
 
             <View style={[styles.demoSection, { borderTopColor: theme.line }]}>
-              <Text style={[styles.demoTitle, { color: theme.mute }]}>QUICK-FILL VERIFIED CINEMAS</Text>
+              <Text style={[styles.demoTitle, { color: theme.mute }]}>Quick-fill verified cinemas</Text>
               <View style={styles.demoRow}>
                 {QUICK_ACCOUNTS.map((acc) => {
                   const selected = loginInput === acc.email;
@@ -176,15 +157,14 @@ export function LoginScreen({
                       style={[
                         styles.demoChip,
                         {
-                          backgroundColor: selected ? `${theme.gold}20` : theme.bg2,
-                          borderColor: selected ? theme.gold : theme.line2,
+                          backgroundColor: selected ? `${theme.gold}14` : theme.bg2,
+                          borderColor: selected ? theme.gold : theme.line,
                         },
                       ]}
                     >
-                      <Text style={{ color: selected ? theme.goldt : theme.ink, fontWeight: '700', fontSize: 12 }}>
-                        {acc.label}
+                      <Text style={{ color: selected ? theme.goldt : theme.ink, fontWeight: '600', fontSize: 12.5 }}>
+                        {acc.label} ({acc.code})
                       </Text>
-                      <Text style={{ color: theme.mute, fontSize: 10.5 }}>{acc.code}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -207,7 +187,7 @@ const styles = StyleSheet.create({
   },
   inner: {
     width: '100%',
-    maxWidth: 440,
+    maxWidth: 420,
   },
   brandRow: {
     flexDirection: 'row',
@@ -217,68 +197,57 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   logoBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 42,
+    height: 42,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoText: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
-  brandName: { fontSize: 20, fontWeight: '800', letterSpacing: 0.8 },
-  brandSub: { fontSize: 10, fontWeight: '700', letterSpacing: 2.2, marginTop: 2 },
+  logoText: { color: '#FFFFFF', fontSize: 21, fontWeight: '800' },
+  brandName: { fontSize: 20, fontWeight: '700', letterSpacing: -0.3 },
+  brandSub: { fontSize: 12.5, fontWeight: '500' },
   card: {
-    borderRadius: 28,
+    borderRadius: 24,
     borderWidth: 1,
     padding: 24,
   },
-  pillBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    marginBottom: 14,
-  },
-  heading: { fontSize: 30, fontWeight: '700', letterSpacing: -0.6 },
-  subtitle: { fontSize: 13.5, lineHeight: 20, marginTop: 6, marginBottom: 22 },
+  heading: { fontSize: 28, fontWeight: '700', letterSpacing: -0.5 },
+  subtitle: { fontSize: 14, lineHeight: 20, marginTop: 6, marginBottom: 22 },
   field: { marginBottom: 16 },
-  label: { fontSize: 10.5, fontWeight: '700', letterSpacing: 1, marginBottom: 8 },
+  label: { fontSize: 13, fontWeight: '600', marginBottom: 7 },
   inputWrap: {
-    height: 50,
-    borderRadius: 14,
+    height: 48,
+    borderRadius: 12,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 14,
     gap: 10,
   },
-  input: { flex: 1, fontSize: 14.5, height: '100%' },
+  input: { flex: 1, fontSize: 15, height: '100%' },
   eyeBtn: { padding: 6 },
   errBox: { padding: 12, borderRadius: 12, marginBottom: 12 },
   submitBtn: {
-    height: 52,
-    borderRadius: 999,
+    height: 50,
+    borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
     marginTop: 6,
   },
-  submitText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  submitText: { color: '#FFFFFF', fontSize: 15.5, fontWeight: '700' },
   demoSection: {
     marginTop: 22,
     paddingTop: 18,
     borderTopWidth: 1,
   },
-  demoTitle: { fontSize: 10.5, fontWeight: '700', letterSpacing: 0.9, marginBottom: 10 },
+  demoTitle: { fontSize: 12, fontWeight: '600', marginBottom: 10 },
   demoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   demoChip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: 999,
     borderWidth: 1,
-    gap: 2,
   },
 });
