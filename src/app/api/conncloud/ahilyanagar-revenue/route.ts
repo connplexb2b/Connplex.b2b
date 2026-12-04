@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryVistaDCEngine, parseDiffgramTables, buildWorkstationLikeClause } from '@/lib/vistaDCEngine';
 import { resolveFranchiseContext } from '@/lib/franchiseResolver';
-import { fetchVistaAsmxRevenue } from '@/lib/vistaCentralAsmx';
+import { fetchVistaAsmxLiveSessionMetrics } from '@/lib/vistaCentralAsmx';
+import { connectToDatabase } from '@/lib/db';
+import { DailyFranchiseRevenue } from '@/models/DailyFranchiseRevenue';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -57,9 +59,86 @@ async function handleRevenueRequest({
   try {
     const franchise = await resolveFranchiseContext(CinemaID);
 
-    // Non-Ahilyanagar franchises use Vista Central ASMX JSON (14.194.50.141/api.asmx)
+    // Non-Ahilyanagar franchises: prefer synced Vista POS records in MongoDB, then fall back to Vista Central ASMX
     if (!franchise.isAhilyanagar && franchise.vistaConfig.integrationType === 'ASMX_JSON') {
-      const asmxData = await fetchVistaAsmxRevenue(
+      try {
+        await connectToDatabase();
+        const syncedDocs = await DailyFranchiseRevenue.find({
+          franchiseCode: franchise.franchiseCode,
+          businessDate: { $gte: from, $lte: to },
+        })
+          .sort({ businessDate: 1 })
+          .lean();
+
+        if (syncedDocs.length > 0) {
+          const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+          const dailyBreakdown = syncedDocs.map((d: any) => ({
+            Date: d.businessDate,
+            Day: dayNames[new Date(d.businessDate).getDay()] || 'Mon',
+            TicketsSold: d.ticketsSold || 0,
+            OccupancyPercent: d.occupancyPercentage || 0,
+            DailyATP: d.averageTicketPrice || 0,
+            DailySPH: d.spendPerHead || 0,
+            DailySPHIncludingOSV: d.spendPerHead || 0,
+            FnBItemsSold: 0,
+            CafeTransactions: 0,
+            BoxTransactions: 0,
+            ItemsPerTransaction: 0,
+            IPH: 0,
+            AVT: 0,
+            ASR: '0%',
+            TSR: '0%',
+            TicketRevenue: d.ticketRevenue || 0,
+            NetTicketRevenue: d.ticketRevenue || 0,
+            FnBRevenue: d.fnbRevenue || 0,
+            Glass3DRevenue: 0,
+            TotalDailyRevenue: d.totalGrossRevenue || 0,
+            isLiveVista: true,
+          }));
+
+          const totalTicketsSold = dailyBreakdown.reduce((s, x) => s + x.TicketsSold, 0);
+          const totalTicketRevenue = dailyBreakdown.reduce((s, x) => s + x.TicketRevenue, 0);
+          const totalFnBRevenue = dailyBreakdown.reduce((s, x) => s + x.FnBRevenue, 0);
+          const totalGrossRevenue = totalTicketRevenue + totalFnBRevenue;
+
+          return NextResponse.json(
+            {
+              Status: '1',
+              msg: `Synced POS data loaded for ${franchise.name} (${franchise.vistaCinemaId})`,
+              isLive: true,
+              source: `Synced Vista POS (${franchise.vistaCinemaId})`,
+              data: {
+                Cinema: {
+                  CinemaId: franchise.vistaCinemaId,
+                  FranchiseCode: franchise.franchiseCode,
+                  CinemaName: franchise.name,
+                  City: franchise.city,
+                  State: franchise.state,
+                },
+                DateRange: { FromDate: from, ToDate: to },
+                Summary: {
+                  TotalGrossRevenue: totalGrossRevenue,
+                  TotalTicketRevenue: totalTicketRevenue,
+                  TotalFnBRevenue: totalFnBRevenue,
+                  Total3DGlassRevenue: 0,
+                  TotalTicketsSold: totalTicketsSold,
+                  TotalFnBItemsSold: 0,
+                  OverallATP: totalTicketsSold > 0 ? parseFloat((totalTicketRevenue / totalTicketsSold).toFixed(2)) : 0,
+                  OverallSPH: totalTicketsSold > 0 ? parseFloat((totalFnBRevenue / totalTicketsSold).toFixed(2)) : 0,
+                  FnBToBoxOfficeRatioPercent:
+                    totalTicketRevenue > 0 ? parseFloat(((totalFnBRevenue / totalTicketRevenue) * 100).toFixed(2)) : 0,
+                },
+                DailyBreakdown: dailyBreakdown,
+              },
+            },
+            { headers: corsHeaders }
+          );
+        }
+      } catch (dbErr) {
+        console.warn('[ahilyanagar-revenue] Synced POS lookup failed, falling back to ASMX:', dbErr);
+      }
+
+      const asmxData = await fetchVistaAsmxLiveSessionMetrics(
         franchise.vistaCinemaId,
         from,
         to,

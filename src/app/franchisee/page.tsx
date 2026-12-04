@@ -507,9 +507,7 @@ export default function FranchiseePortal() {
       const targetCinemaParam = selectedLocationKey === 'ahilyanagar' ? 'c5' : selectedLocationKey;
       try {
         const [summaryRes, moviesRes, revRes] = await Promise.all([
-          selectedLocationKey === 'ahilyanagar'
-            ? fetch(`/api/v1/franchise-dashboard/summary?franchiseCode=${encodeURIComponent(targetCode)}`).then(r => r.ok ? r.json() : null).catch(() => null)
-            : Promise.resolve(null),
+          fetch(`/api/v1/franchise-dashboard/summary?franchiseCode=${encodeURIComponent(targetCode)}`).then(r => r.ok ? r.json() : null).catch(() => null),
           fetch(`/api/conncloud/movies-overview?cinemaId=${encodeURIComponent(targetCinemaParam)}&fromDate=${todayStr}&toDate=${todayStr}`).then(r => r.ok ? r.json() : null).catch(() => null),
           isDynamic
             ? fetch(`/api/conncloud/ahilyanagar-revenue?CinemaID=${encodeURIComponent(targetCinemaParam)}&FromDate=${todayStr}&ToDate=${todayStr}`).then(r => r.ok ? r.json() : null).catch(() => null)

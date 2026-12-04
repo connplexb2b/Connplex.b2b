@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryVistaDCEngine, parseDiffgramTables } from '@/lib/vistaDCEngine';
 import { resolveFranchiseContext } from '@/lib/franchiseResolver';
-import { fetchVistaAsmxSessions, parseVistaNetDate } from '@/lib/vistaCentralAsmx';
+import { fetchVistaAsmxLiveSessionMetrics } from '@/lib/vistaCentralAsmx';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -23,97 +23,76 @@ export async function GET(req: NextRequest) {
 
     const franchise = await resolveFranchiseContext(cinemaId);
 
-    // Non-Ahilyanagar franchises use Vista Central ASMX GetCinemawiseSession
+    // Non-Ahilyanagar franchises use Vista Central ASMX (GetCinemawiseSession + Session_AreaCount + GetCinemawisePrice)
     if (!franchise.isAhilyanagar && franchise.vistaConfig.integrationType === 'ASMX_JSON') {
-      const rawSessions = await fetchVistaAsmxSessions(
+      const asmxLive = await fetchVistaAsmxLiveSessionMetrics(
         franchise.vistaCinemaId,
+        fromDate,
+        toDate,
         franchise.vistaConfig.asmxBaseUrl
       );
+      const liveSessions = asmxLive.liveSessions || [];
 
-      // Infer per-screen capacity from max SeatsAvail seen on that screen
-      const screenMaxAvail = new Map<number, number>();
-      for (const s of rawSessions) {
-        const scrNum = Number(s.Screen_bytNum) || 1;
-        const avail = Number(s.Session_intSeatsAvail) || 0;
-        const total = Number(s.Session_intSeatsTotal) || 0;
-        const cap = total > 0 ? total : avail;
-        if (cap > (screenMaxAvail.get(scrNum) || 0)) {
-          screenMaxAvail.set(scrNum, cap);
-        }
-      }
-
-      const filmAgg = new Map<string, { code: string; showsCount: number; admissions: number; capacity: number }>();
-      const liveSessions = rawSessions.map((s: any) => {
-        const scrNum = Number(s.Screen_bytNum) || 1;
-        const avail = Number(s.Session_intSeatsAvail) || 0;
-        const total = Number(s.Session_intSeatsTotal) || 0;
-        const capacity = total > 0 ? total : Math.max(screenMaxAvail.get(scrNum) || 80, avail);
-        const seatsSold = Math.max(0, capacity - avail);
-        const occPercent = capacity > 0 ? parseFloat(((seatsSold / capacity) * 100).toFixed(1)) : 0;
-        const showDt = parseVistaNetDate(s.Session_dtmRealShow);
-        const showTime = showDt
-          ? showDt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' })
-          : '--:--';
-        const businessDate = showDt ? showDt.toISOString().split('T')[0] : toDate;
-        const code = String(s.Film_strCode || 'UNKNOWN');
-
-        const cur = filmAgg.get(code) || { code, showsCount: 0, admissions: 0, capacity: 0 };
-        cur.showsCount += 1;
-        cur.admissions += seatsSold;
-        cur.capacity += capacity;
-        filmAgg.set(code, cur);
-
-        return {
-          sessionId: String(s.Session_lngSessionId || ''),
-          filmCode: code,
-          filmTitle: code,
-          screenNumber: scrNum,
-          screenName: s.Screen_strName || `Screen ${scrNum}`,
-          format: (s.Session_strAdditionalData || '').replace(/\|/g, ' ').trim() || '2K Digital',
-          showTime,
-          businessDate,
-          seatsSold,
-          seatsAvailable: avail,
-          capacity,
-          occupancyPercent: occPercent,
-          grossCollection: seatsSold * 220,
-          status: seatsSold >= capacity && capacity > 0 ? 'Sold Out' : occPercent > 70 ? 'Fast Filling' : 'Available',
-          source: `Vista Central ASMX (${franchise.vistaCinemaId})`,
+      const filmAgg = new Map<
+        string,
+        { code: string; title: string; censor: string; duration: number; showsCount: number; admissions: number; capacity: number; boxOffice: number }
+      >();
+      for (const s of liveSessions) {
+        const cur = filmAgg.get(s.filmCode) || {
+          code: s.filmCode,
+          title: s.filmTitle,
+          censor: s.censor || 'UA',
+          duration: s.durationMinutes || 135,
+          showsCount: 0,
+          admissions: 0,
+          capacity: 0,
+          boxOffice: 0,
         };
-      });
+        cur.showsCount += 1;
+        cur.admissions += s.seatsSold;
+        cur.capacity += s.capacity;
+        cur.boxOffice += s.grossCollection;
+        filmAgg.set(s.filmCode, cur);
+      }
 
       const movies = Array.from(filmAgg.values()).map((f) => {
         const occ = f.capacity > 0 ? parseFloat(((f.admissions / f.capacity) * 100).toFixed(1)) : 0;
+        const hrs = Math.floor(f.duration / 60);
+        const mins = f.duration % 60;
         return {
           id: f.code,
           code: f.code,
-          title: f.code,
-          fullTitle: f.code,
+          title: f.title,
+          fullTitle: f.title,
           language: 'Hindi',
           genre: 'Feature Film',
-          censor: 'UA',
-          duration: '2h 15m',
-          durationMinutes: 135,
+          censor: f.censor,
+          duration: `${hrs}h ${mins}m`,
+          durationMinutes: f.duration,
           showsCount: f.showsCount,
           admissions: f.admissions,
           capacity: f.capacity,
           occupancyPercent: occ,
-          boxOffice: f.admissions * 220,
-          atp: f.admissions > 0 ? 220 : 0,
+          boxOffice: f.boxOffice,
+          atp: f.admissions > 0 ? Math.round(f.boxOffice / f.admissions) : 0,
           status: 'Now Showing',
           description: '',
-          source: `Vista Central ASMX (${franchise.vistaCinemaId})`,
+          source: `Vista Central ASMX + AreaCount (${franchise.vistaCinemaId})`,
         };
       });
 
       const uniqueScreens = Array.from(new Set(liveSessions.map((s) => s.screenNumber))).sort();
-      const showAllocations = uniqueScreens.map((scrNum) => ({
-        screenId: `SCR-0${scrNum}`,
-        screenName: liveSessions.find((s) => s.screenNumber === scrNum)?.screenName || `Screen ${scrNum}`,
-        format: `${screenMaxAvail.get(scrNum) || 80} Seats`,
-        shows: liveSessions.filter((s) => s.screenNumber === scrNum),
-        status: 'Active Live',
-      }));
+      const showAllocations = uniqueScreens.map((scrNum) => {
+        const scrShows = liveSessions.filter((s) => s.screenNumber === scrNum);
+        const scrCap = scrShows[0]?.capacity || 80;
+        return {
+          screenId: `SCR-0${scrNum}`,
+          screenName: scrShows[0]?.screenName || `Screen ${scrNum}`,
+          format: `${scrCap} Seats`,
+          shows: scrShows,
+          status: 'Active Live',
+        };
+      });
 
       const totalAdmissions = movies.reduce((sum, m) => sum + m.admissions, 0);
       const totalCapacity = movies.reduce((sum, m) => sum + m.capacity, 0);
@@ -122,7 +101,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(
         {
           success: true,
-          source: `Vista Central ASMX (${franchise.vistaCinemaId})`,
+          source: `Vista Central ASMX + AreaCount (${franchise.vistaCinemaId})`,
           cinema: {
             cinemaId: franchise.vistaCinemaId,
             franchiseCode: franchise.franchiseCode,
