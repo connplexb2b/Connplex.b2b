@@ -630,8 +630,9 @@ export default function FranchiseePortal() {
     if (storedUser) {
       setCurrentUser(storedUser);
       setIsAuthenticated(true);
-      if (storedUser.locationKey && LOCATIONS[storedUser.locationKey]) {
-        setSelectedLocationKey(storedUser.locationKey);
+      const targetLoc = (storedUser as any).franchiseCode || (storedUser.cinemaId && storedUser.cinemaId !== 'all' ? storedUser.cinemaId : storedUser.locationKey);
+      if (targetLoc && targetLoc !== 'all') {
+        setSelectedLocationKey(LOCATIONS[targetLoc] ? targetLoc : targetLoc);
       }
     } else {
       const session = localStorage.getItem('franchisee_session');
@@ -728,8 +729,9 @@ export default function FranchiseePortal() {
         setIsAuthenticated(true);
         setCurrentUser(authRes.user);
         storeFranchiseeSession(authRes.user);
-        if (authRes.user.locationKey && LOCATIONS[authRes.user.locationKey]) {
-          setSelectedLocationKey(authRes.user.locationKey);
+        const targetLoc = (authRes.user as any).franchiseCode || (authRes.user.cinemaId && authRes.user.cinemaId !== 'all' ? authRes.user.cinemaId : authRes.user.locationKey);
+        if (targetLoc && targetLoc !== 'all') {
+          setSelectedLocationKey(targetLoc);
         }
         showToast(`Signed in successfully! Welcome ${authRes.user.name}.`);
       } else {
@@ -2166,11 +2168,11 @@ export default function FranchiseePortal() {
               </div>
 
               {/* Ahilyanagar & Provisioned Franchise Live Revenue Console */}
-              {(selectedLocationKey === 'ahilyanagar' || Boolean(dynamicLocations[selectedLocationKey])) && (
+              {(selectedLocationKey === 'ahilyanagar' || Boolean(dynamicLocations[selectedLocationKey]) || /^FR-/i.test(selectedLocationKey)) && (
                 <div className="space-y-4">
                   <AhilyanagarFranchiseDashboard 
-                    cinemaId={selectedLocationKey === 'ahilyanagar' ? 'Ahilyanagar' : currentLocation.cinemaId}
-                    franchiseName={selectedLocationKey === 'ahilyanagar' ? undefined : currentLocation.name}
+                    cinemaId={selectedLocationKey === 'ahilyanagar' ? 'Ahilyanagar' : (currentLocation.cinemaId !== 'c5' ? currentLocation.cinemaId : selectedLocationKey)}
+                    franchiseName={selectedLocationKey === 'ahilyanagar' ? undefined : (currentLocation.id === selectedLocationKey ? currentLocation.name : selectedLocationKey)}
                     onNotification={showToast} 
                     defaultExpanded={true} 
                   />
