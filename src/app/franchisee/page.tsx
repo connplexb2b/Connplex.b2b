@@ -1394,7 +1394,13 @@ export default function FranchiseePortal() {
                   <div style={{ fontSize: '10px', color: '#94a3b8', textTransform: 'uppercase', padding: '6px 8px', fontWeight: 800, borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
                     Switch Cinema Property
                   </div>
-                  {Object.values(allLocations).map((loc) => (
+                  {Object.values(allLocations)
+                    .filter((loc) => {
+                      const isAdmin = currentUser?.role?.toLowerCase().includes('admin') || currentUser?.cinemaId === 'all';
+                      if (isAdmin) return true;
+                      return loc.id === selectedLocationKey || loc.cinemaId === currentUser?.cinemaId;
+                    })
+                    .map((loc) => (
                     <button
                       key={loc.id}
                       type="button"

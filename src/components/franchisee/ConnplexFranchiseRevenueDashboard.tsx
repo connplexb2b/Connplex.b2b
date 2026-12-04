@@ -40,7 +40,9 @@ export default function ConnplexFranchiseRevenueDashboard({
   onNotification,
 }: DashboardProps) {
   // State: Identity & Scope
-  const [selectedFranchiseCode, setSelectedFranchiseCode] = useState<string>('FR-CL16');
+  const [selectedFranchiseCode, setSelectedFranchiseCode] = useState<string>(
+    currentLocationKey && /^FR-/i.test(currentLocationKey) ? currentLocationKey.toUpperCase() : 'FR-CL16'
+  );
   const [isCorporateView, setIsCorporateView] = useState<boolean>(false);
   const [adminSelectedCinema, setAdminSelectedCinema] = useState<string>('ALL');
 
@@ -86,7 +88,10 @@ export default function ConnplexFranchiseRevenueDashboard({
         } else {
           setIsCorporateView(false);
           // Set cinema to their assigned one
-          if (u.locationKey === 'ahilyanagar' || u.cinemaId === 'c5') setSelectedFranchiseCode('FR-CL16');
+          const assignedCode = (u.franchiseCode || u.cinemaId || u.locationKey || '').toString().trim();
+          if (currentLocationKey && /^FR-/i.test(currentLocationKey)) setSelectedFranchiseCode(currentLocationKey.toUpperCase());
+          else if (/^FR-/i.test(assignedCode)) setSelectedFranchiseCode(assignedCode.toUpperCase());
+          else if (u.locationKey === 'ahilyanagar' || u.cinemaId === 'c5') setSelectedFranchiseCode('FR-CL16');
           else if (u.locationKey === 'jodhpur' || u.cinemaId === 'c1') setSelectedFranchiseCode('FR-CN03');
           else if (u.locationKey === 'jaipur' || u.cinemaId === 'c2') setSelectedFranchiseCode('FR-CN04');
           else if (u.locationKey === 'gandhinagar' || u.cinemaId === 'c0') setSelectedFranchiseCode('FR-CN02');
