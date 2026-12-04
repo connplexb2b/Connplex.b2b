@@ -5,6 +5,7 @@ import FranchiseUser from '@/models/FranchiseUser';
 import { hashPassword } from '@/lib/passwordAuth';
 import { AHILYANAGAR_DC_ENGINE_CONFIG } from '@/lib/vistaDCEngine';
 import { lookupVistaCinema } from '@/lib/vistaCentralAsmx';
+import { seedAllRegistryFranchises } from '@/lib/bulkSeedFranchises';
 
 function slugifyKey(input: string): string {
   return input
@@ -25,38 +26,10 @@ export async function GET() {
   try {
     await connectToDatabase();
 
-    // Ensure Ahilyanagar master template exists in DB
-    const existingAhilya = await Franchise.findOne({ franchiseCode: 'FR-CL16' }).lean();
-    if (!existingAhilya) {
-      await Franchise.create({
-        franchiseCode: 'FR-CL16',
-        name: 'Connplex Luxuriance Ahilyanagar',
-        city: 'Ahilyanagar',
-        state: 'Maharashtra',
-        vistaCinemaId: 'CN01',
-        vistaCinemaName: 'Ahilyanagar',
-        locationKey: 'ahilyanagar',
-        provisionKey: '192.168.110.2',
-        screenCount: 2,
-        totalSeatCapacity: 80,
-        status: 'ACTIVE',
-        ownerName: 'Vikram Shinde',
-        contactEmail: 'ahilyanagar@theconnplex.com',
-        contactPhone: '+91 9511310115',
-        vistaConfig: {
-          integrationType: 'DC_ENGINE_SOAP',
-          dcEngineUrl: AHILYANAGAR_DC_ENGINE_CONFIG.dcEngineUrl,
-          endpointServerId: AHILYANAGAR_DC_ENGINE_CONFIG.endpointServerId,
-          asmxBaseUrl: 'http://14.194.50.141',
-          workstationPrefixes: ['CPKHC', 'CPKHFC'],
-          glassItemIds: ['1'],
-        },
-        dashboardConfig: {
-          enabledModules: ['overview', 'movies', 'finance', 'offers'],
-          royaltyPercent: 5.0,
-          currency: 'INR',
-        },
-      });
+    // Auto-seed all 53 Vista registry cinemas if the collection hasn't been populated yet
+    const existingCount = await Franchise.countDocuments({});
+    if (existingCount < 10) {
+      await seedAllRegistryFranchises();
     }
 
     const franchises = await Franchise.find({}).sort({ createdAt: -1 }).lean();

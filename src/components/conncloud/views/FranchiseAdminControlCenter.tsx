@@ -73,6 +73,7 @@ export default function FranchiseAdminControlCenter({
   const [ownerPassword, setOwnerPassword] = useState('');
 
   const [isProvisioning, setIsProvisioning] = useState(false);
+  const [isBulkSeeding, setIsBulkSeeding] = useState(false);
   const [isTestingKey, setIsTestingKey] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [newlyCreated, setNewlyCreated] = useState<{
@@ -175,6 +176,25 @@ export default function FranchiseAdminControlCenter({
     }
   };
 
+  const handleBulkSeed = async () => {
+    setIsBulkSeeding(true);
+    try {
+      const res = await fetch('/api/admin/franchises/bulk-seed', { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        triggerNotification(data.message || 'All 53 network cinemas synced!');
+        await loadFranchises();
+        if (onFranchiseCreated) onFranchiseCreated();
+      } else {
+        triggerNotification(data.error || 'Bulk sync failed.');
+      }
+    } catch (err: any) {
+      triggerNotification(err.message || 'Bulk sync error.');
+    } finally {
+      setIsBulkSeeding(false);
+    }
+  };
+
   const copyText = (text: string, label: string) => {
     navigator.clipboard.writeText(text);
     triggerNotification(`Copied ${label} to clipboard.`);
@@ -210,6 +230,16 @@ export default function FranchiseAdminControlCenter({
             <div className="text-[10px] uppercase text-gray-400 font-bold">Active Franchises</div>
             <div className="text-xl font-black text-emerald-400">{franchises.length}</div>
           </div>
+          <button
+            type="button"
+            onClick={handleBulkSeed}
+            disabled={isBulkSeeding}
+            className="px-3.5 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+            title="Sync all 53 CN01–CN96 cinemas from master registry"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isBulkSeeding ? 'animate-spin' : ''}`} />
+            {isBulkSeeding ? 'Syncing 53...' : 'Sync 53 Cinemas'}
+          </button>
           <button
             onClick={loadFranchises}
             className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 transition-colors cursor-pointer"

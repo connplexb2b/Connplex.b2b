@@ -1,6 +1,7 @@
 import { connectToDatabase } from './db';
 import Franchise, { IFranchise, IVistaConfig, IDashboardConfig } from '@/models/Franchise';
 import { findFranchiseByCodeOrId } from './franchiseMasterData';
+import { findVistaRegistryEntry } from './vistaCinemaRegistry';
 import { AHILYANAGAR_DC_ENGINE_CONFIG } from './vistaDCEngine';
 
 export interface ResolvedFranchiseContext {
@@ -92,6 +93,7 @@ export async function resolveFranchiseContext(
         { vistaCinemaId: raw.toUpperCase() },
         { locationKey: raw.toLowerCase() },
         { provisionKey: raw },
+        { 'vistaConfig.licenseCode': raw },
       ],
     }).lean()) as IFranchise | null;
 
@@ -136,6 +138,40 @@ export async function resolveFranchiseContext(
     }
   } catch (err) {
     console.warn('[franchiseResolver] MongoDB lookup failed, checking static fallback:', err);
+  }
+
+  const regMatch = findVistaRegistryEntry(identifier);
+  if (regMatch) {
+    const isAhilya = regMatch.vistaCinemaId === 'CN01';
+    return {
+      franchiseCode: regMatch.franchiseCode,
+      name: regMatch.name,
+      city: regMatch.city,
+      state: regMatch.state,
+      vistaCinemaId: regMatch.vistaCinemaId,
+      vistaCinemaName: regMatch.name,
+      locationKey: regMatch.locationKey,
+      provisionKey: regMatch.licenseCode,
+      screenCount: 2,
+      totalSeatCapacity: 120,
+      ownerName: `${regMatch.name} Partner`,
+      contactEmail: `${regMatch.locationKey}@theconnplex.com`,
+      contactPhone: '',
+      status: regMatch.status,
+      vistaConfig: isAhilya
+        ? AHILYANAGAR_DEFAULT.vistaConfig
+        : {
+            integrationType: 'ASMX_JSON',
+            dcEngineUrl: AHILYANAGAR_DC_ENGINE_CONFIG.dcEngineUrl,
+            endpointServerId: regMatch.licenseCode,
+            asmxBaseUrl: 'http://14.194.50.141',
+            licenseCode: regMatch.licenseCode,
+            workstationPrefixes: ['CPKHC', 'CPKHFC'],
+            glassItemIds: ['1'],
+          },
+      dashboardConfig: AHILYANAGAR_DEFAULT.dashboardConfig,
+      isAhilyanagar: isAhilya,
+    };
   }
 
   const staticMatch = findFranchiseByCodeOrId(identifier);
