@@ -494,7 +494,7 @@ export default function AhilyanagarFranchiseDashboard({
             </div>
             <div className="text-[11px] text-gray-400 mt-1 flex items-center justify-between">
               <span>Concession Capture</span>
-              <span className="text-purple-300 font-medium">Avg Occ: {summary?.OverallOccupancyPercent ? `${summary.OverallOccupancyPercent}%` : '38.6%'}</span>
+              <span className="text-purple-300 font-medium">Avg Occ: {summary?.OverallOccupancyPercent !== undefined ? `${summary.OverallOccupancyPercent}%` : '0%'}</span>
             </div>
           </div>
         </div>

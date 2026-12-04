@@ -305,6 +305,8 @@ export async function fetchVistaAsmxLiveSessionMetrics(
 
   const totalTicketsSold = dailyBreakdown.reduce((sum, d) => sum + d.TicketsSold, 0);
   const totalTicketRevenue = dailyBreakdown.reduce((sum, d) => sum + d.TicketRevenue, 0);
+  const totalCapacity = Array.from(dailyMap.values()).reduce((sum, d) => sum + d.Capacity, 0);
+  const overallOccupancyPercent = totalCapacity > 0 ? parseFloat(((totalTicketsSold / totalCapacity) * 100).toFixed(1)) : 0;
   const overallATP = totalTicketsSold > 0 ? parseFloat((totalTicketRevenue / totalTicketsSold).toFixed(2)) : 0;
 
   return {
@@ -317,6 +319,7 @@ export async function fetchVistaAsmxLiveSessionMetrics(
       TotalFnBItemsSold: 0,
       OverallATP: overallATP,
       OverallSPH: 0,
+      OverallOccupancyPercent: overallOccupancyPercent,
       FnBToBoxOfficeRatioPercent: 0,
     },
     DailyBreakdown: dailyBreakdown,
