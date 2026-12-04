@@ -230,7 +230,9 @@ async function handleRevenueRequest({
     const vistaCfg = {
       dcEngineUrl: franchise.vistaConfig.dcEngineUrl,
       endpointServerId: franchise.vistaConfig.endpointServerId,
-      workstationPrefixes: franchise.vistaConfig.workstationPrefixes || ['CPKHC', 'CPKHFC'],
+      workstationPrefixes: franchise.isAhilyanagar
+        ? franchise.vistaConfig.workstationPrefixes || ['CPKHC', 'CPKHFC']
+        : [],
       glassItemIds: franchise.vistaConfig.glassItemIds || ['1'],
     };
     const wsClause = buildWorkstationLikeClause(vistaCfg.workstationPrefixes, 'i.Workstation_strCode');
@@ -388,6 +390,8 @@ async function handleRevenueRequest({
 
     const overallATP = totalTicketsSold > 0 ? parseFloat((totalTicketRevenue / totalTicketsSold).toFixed(2)) : 0;
     const overallSPH = totalTicketsSold > 0 ? parseFloat((totalFnBRevenue / totalTicketsSold).toFixed(2)) : 0;
+    const totalCap = sessionRows.reduce((sum, s) => sum + (parseInt(s.Capacity, 10) || 0), 0);
+    const overallOccupancyPercent = totalCap > 0 ? parseFloat(((totalTicketsSold / totalCap) * 100).toFixed(1)) : 0;
     const fnbToBoxOfficeRatioPercent =
       totalTicketRevenue > 0 ? parseFloat(((totalFnBRevenue / totalTicketRevenue) * 100).toFixed(2)) : 0;
 
@@ -418,6 +422,7 @@ async function handleRevenueRequest({
             TotalFnBItemsSold: totalFnBItemsSold,
             OverallATP: overallATP,
             OverallSPH: overallSPH,
+            OverallOccupancyPercent: overallOccupancyPercent,
             FnBToBoxOfficeRatioPercent: fnbToBoxOfficeRatioPercent,
           },
           DailyBreakdown: dailyBreakdown,

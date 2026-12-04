@@ -120,9 +120,11 @@ export async function resolveFranchiseContext(
           asmxBaseUrl: doc.vistaConfig?.asmxBaseUrl || 'http://14.194.50.141',
           licenseCode: doc.vistaConfig?.licenseCode || '',
           workstationPrefixes:
-            doc.vistaConfig?.workstationPrefixes && doc.vistaConfig.workstationPrefixes.length > 0
-              ? doc.vistaConfig.workstationPrefixes
-              : ['CPKHC', 'CPKHFC'],
+            doc.franchiseCode === 'FR-CL16'
+              ? doc.vistaConfig?.workstationPrefixes && doc.vistaConfig.workstationPrefixes.length > 0
+                ? doc.vistaConfig.workstationPrefixes
+                : ['CPKHC', 'CPKHFC']
+              : [],
           glassItemIds:
             doc.vistaConfig?.glassItemIds && doc.vistaConfig.glassItemIds.length > 0
               ? doc.vistaConfig.glassItemIds

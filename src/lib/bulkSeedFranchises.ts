@@ -48,7 +48,7 @@ export async function seedAllRegistryFranchises(): Promise<BulkSeedResult> {
           endpointServerId: AHILYANAGAR_DC_ENGINE_CONFIG.endpointServerId,
           asmxBaseUrl: 'http://14.194.50.141',
           licenseCode: entry.licenseCode,
-          workstationPrefixes: ['CPKHC', 'CPKHFC'],
+          workstationPrefixes: [],
           glassItemIds: ['1'],
         };
 
@@ -81,6 +81,11 @@ export async function seedAllRegistryFranchises(): Promise<BulkSeedResult> {
         { _id: existing._id },
         {
           $set: {
+            name: entry.name,
+            vistaCinemaName: entry.name,
+            city: entry.city,
+            state: entry.state,
+            locationKey: entry.locationKey,
             vistaCinemaId: entry.vistaCinemaId,
             provisionKey: isAhilya ? '192.168.110.2' : entry.licenseCode,
             status: entry.status,
