@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, StatusBar as RNStatusBar } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
@@ -56,6 +56,7 @@ export default function App() {
 
   const theme = themeMode === 'dark' ? DARK_THEME : LIGHT_THEME;
   const unreadCount = notifications.filter((n) => n.unread).length;
+  const pageAccent = theme.pageAccent[activePage];
 
   useEffect(() => {
     (async () => {
@@ -138,17 +139,22 @@ export default function App() {
           <LoginScreen theme={theme} onSuccess={handleLoginSuccess} />
         ) : (
           <View style={styles.shell}>
-            {/* Top Bar */}
+            {/* Top Executive Header */}
             <View style={[styles.topBar, { borderBottomColor: theme.line }]}>
               <View style={styles.topLeft}>
-                <View style={[styles.logoDot, { backgroundColor: theme.pageAccent[activePage] }]}>
-                  <Text style={{ color: '#fff', fontWeight: '700', fontSize: 15 }}>C</Text>
+                <View style={[styles.avatarBadge, { backgroundColor: pageAccent }]}>
+                  <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>
+                    {user.initials || 'C'}
+                  </Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.topTitle, { color: theme.ink }]} numberOfLines={1}>
-                    {PHASE_1_PAGES.find((p) => p.key === activePage)?.label}
-                  </Text>
-                  <Text style={{ color: theme.mute, fontSize: 11 }} numberOfLines={1}>
+                  <View style={styles.liveTitleRow}>
+                    <Text style={[styles.topTitle, { color: theme.ink }]} numberOfLines={1}>
+                      {PHASE_1_PAGES.find((p) => p.key === activePage)?.label}
+                    </Text>
+                    <View style={[styles.liveDot, { backgroundColor: theme.good }]} />
+                  </View>
+                  <Text style={{ color: theme.mute, fontSize: 11.5 }} numberOfLines={1}>
                     {user.cinemaName}
                   </Text>
                 </View>
@@ -157,26 +163,26 @@ export default function App() {
               <View style={styles.topActions}>
                 <TouchableOpacity
                   onPress={toggleTheme}
-                  style={[styles.iconBtn, { backgroundColor: theme.card2, borderColor: theme.line }]}
+                  style={[styles.iconBtn, { backgroundColor: theme.card, borderColor: theme.line2 }]}
                 >
                   {themeMode === 'dark' ? <Sun size={16} color={theme.goldt} /> : <Moon size={16} color={theme.ink} />}
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   onPress={() => setNotifOpen(true)}
-                  style={[styles.iconBtn, { backgroundColor: theme.card2, borderColor: theme.line }]}
+                  style={[styles.iconBtn, { backgroundColor: theme.card, borderColor: theme.line2 }]}
                 >
                   <Bell size={16} color={theme.ink} />
                   {unreadCount > 0 && (
                     <View style={[styles.badge, { backgroundColor: theme.crit }]}>
-                      <Text style={{ color: '#fff', fontSize: 9.5, fontWeight: '700' }}>{unreadCount}</Text>
+                      <Text style={{ color: '#fff', fontSize: 9.5, fontWeight: '800' }}>{unreadCount}</Text>
                     </View>
                   )}
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   onPress={handleSignOut}
-                  style={[styles.iconBtn, { backgroundColor: theme.card2, borderColor: theme.line }]}
+                  style={[styles.iconBtn, { backgroundColor: theme.card, borderColor: theme.line2 }]}
                 >
                   <LogOut size={16} color={theme.mute} />
                 </TouchableOpacity>
@@ -184,7 +190,7 @@ export default function App() {
             </View>
 
             {/* Active Phase 1 Screen */}
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, maxWidth: 860, width: '100%', alignSelf: 'center' }}>
               {activePage === 'dash' && (
                 <DashboardScreen
                   theme={theme}
@@ -219,27 +225,41 @@ export default function App() {
               {activePage === 'sup' && <SupportScreen theme={theme} onNotify={showToast} />}
             </View>
 
-            {/* Floating Bottom Navigation (Phase 1 Modules) */}
-            <View style={[styles.bottomBar, { backgroundColor: theme.card, borderColor: theme.line2 }]}>
-              {PHASE_1_PAGES.map((p) => {
-                const isActive = activePage === p.key;
-                const color = isActive ? theme.pageAccent[p.key] : theme.mute;
-                return (
-                  <TouchableOpacity
-                    key={p.key}
-                    onPress={() => setActivePage(p.key)}
-                    style={[
-                      styles.navTab,
-                      isActive && { backgroundColor: `${theme.pageAccent[p.key]}18` },
-                    ]}
-                  >
-                    {renderPageIcon(p.key, color)}
-                    <Text style={[styles.navLabel, { color }]} numberOfLines={1}>
-                      {p.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+            {/* Expanding-Pill Floating Bottom Dock */}
+            <View style={styles.dockOuter}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={[
+                  styles.bottomBar,
+                  { backgroundColor: theme.card, borderColor: theme.line2 },
+                ]}
+              >
+                {PHASE_1_PAGES.map((p) => {
+                  const isActive = activePage === p.key;
+                  const accent = theme.pageAccent[p.key];
+                  return (
+                    <TouchableOpacity
+                      key={p.key}
+                      activeOpacity={0.85}
+                      onPress={() => setActivePage(p.key)}
+                      style={[
+                        styles.navTab,
+                        isActive
+                          ? { backgroundColor: accent, paddingHorizontal: 14 }
+                          : { backgroundColor: 'transparent', paddingHorizontal: 11 },
+                      ]}
+                    >
+                      {renderPageIcon(p.key, isActive ? '#FFFFFF' : theme.mute)}
+                      {isActive && (
+                        <Text style={styles.navActiveLabel} numberOfLines={1}>
+                          {p.label}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
             </View>
 
             {/* In-App Notifications Modal */}
@@ -265,31 +285,33 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, paddingTop: RNStatusBar.currentHeight ? 0 : 0 },
+  root: { flex: 1 },
   shell: { flex: 1 },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderBottomWidth: 1,
     gap: 10,
   },
-  topLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logoDot: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+  topLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 11 },
+  avatarBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topTitle: { fontSize: 18, fontWeight: '700' },
+  liveTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  liveDot: { width: 7, height: 7, borderRadius: 4 },
+  topTitle: { fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -298,38 +320,47 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -3,
     right: -3,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 3,
+    paddingHorizontal: 4,
+  },
+  dockOuter: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 12,
+    alignItems: 'center',
+    paddingHorizontal: 12,
   },
   bottomBar: {
-    position: 'absolute',
-    left: 10,
-    right: 10,
-    bottom: 10,
-    borderRadius: 22,
+    borderRadius: 999,
     borderWidth: 1,
     flexDirection: 'row',
-    padding: 5,
-    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 6,
+    gap: 4,
   },
   navTab: {
-    flex: 1,
+    height: 44,
+    borderRadius: 999,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 7,
-    borderRadius: 16,
-    gap: 3,
+    gap: 7,
   },
-  navLabel: { fontSize: 9.5, fontWeight: '600' },
+  navActiveLabel: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
   toast: {
     position: 'absolute',
-    bottom: 82,
+    bottom: 78,
     alignSelf: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 999,
   },

@@ -3,7 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } 
 import { Film, Clock } from 'lucide-react-native';
 import { ThemePalette } from '../theme/tokens';
 import { MoviesOverviewResponse } from '../services/api';
-import { Card, Tag, ProgressBar } from '../components/UI';
+import { Card, GradientBanner, Tag, ProgressBar } from '../components/UI';
 import { inr, num } from '../utils/format';
 
 export function MoviesScreen({
@@ -27,16 +27,16 @@ export function MoviesScreen({
       contentContainerStyle={styles.container}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accent} />}
     >
-      <Card theme={theme}>
+      <GradientBanner accent={accent} theme={theme}>
         <Tag theme={theme} label={`${movies?.kpis?.todaysLiveSessionsCount || sessions.length} Live Shows`} tone="good" />
-        <Text style={[styles.title, { color: theme.ink }]}>Movies &amp; Screen Schedules</Text>
+        <Text style={[styles.title, { color: theme.ink }]}>Movies &amp; Showtimes</Text>
         <Text style={{ color: theme.ink2, fontSize: 13 }}>
           Now playing catalog, live showtimes, and per-screen occupancy.
         </Text>
 
         <View style={styles.tabRow}>
           {[
-            { k: 'catalog' as const, label: `Catalog (${filmList.length})` },
+            { k: 'catalog' as const, label: `Now Playing (${filmList.length})` },
             { k: 'sessions' as const, label: `Live Sessions (${sessions.length})` },
           ].map((t) => {
             const active = tab === t.k;
@@ -52,14 +52,14 @@ export function MoviesScreen({
                   },
                 ]}
               >
-                <Text style={{ color: active ? '#fff' : theme.ink2, fontWeight: '600', fontSize: 13 }}>
+                <Text style={{ color: active ? '#fff' : theme.ink2, fontWeight: '700', fontSize: 12.5 }}>
                   {t.label}
                 </Text>
               </TouchableOpacity>
             );
           })}
         </View>
-      </Card>
+      </GradientBanner>
 
       {tab === 'catalog' ? (
         filmList.length === 0 ? (
@@ -71,7 +71,7 @@ export function MoviesScreen({
             <Card key={f.id} theme={theme} style={{ gap: 10 }}>
               <View style={styles.filmTop}>
                 <View style={[styles.posterBox, { backgroundColor: `${accent}22`, borderColor: `${accent}55` }]}>
-                  <Film size={20} color={accent} />
+                  <Film size={22} color={accent} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <View style={styles.badgeRow}>
@@ -82,7 +82,7 @@ export function MoviesScreen({
                     {f.title}
                   </Text>
                   <Text style={{ color: theme.mute, fontSize: 12, marginTop: 2 }}>
-                    {f.duration} · {f.showsCount} shows
+                    {f.duration} · {f.showsCount} shows allocated
                   </Text>
                 </View>
               </View>
@@ -129,15 +129,15 @@ export function MoviesScreen({
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, paddingBottom: 110, gap: 12 },
-  title: { fontSize: 22, fontWeight: '600', marginTop: 8, marginBottom: 4 },
+  container: { padding: 16, paddingBottom: 100, gap: 12 },
+  title: { fontSize: 22, fontWeight: '700', marginTop: 10, marginBottom: 4 },
   tabRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
   tabBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1 },
   filmTop: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   posterBox: {
-    width: 54,
-    height: 74,
-    borderRadius: 12,
+    width: 56,
+    height: 76,
+    borderRadius: 14,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

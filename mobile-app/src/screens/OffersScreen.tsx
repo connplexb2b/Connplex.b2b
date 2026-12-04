@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { Tag as TagIcon, Pause, Play } from 'lucide-react-native';
 import { ThemePalette } from '../theme/tokens';
-import { Card, Tag, ProgressBar } from '../components/UI';
+import { Card, GradientBanner, Tag, ProgressBar } from '../components/UI';
 import { inr, num } from '../utils/format';
 
 interface OfferItem {
@@ -88,13 +88,13 @@ export function OffersScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Card theme={theme}>
+      <GradientBanner accent={accent} theme={theme}>
         <Tag theme={theme} label={`${offers.filter((o) => !o.paused).length} Active Offers`} tone="warn" />
         <Text style={[styles.title, { color: theme.ink }]}>Offers &amp; Promotions</Text>
         <Text style={{ color: theme.ink2, fontSize: 13 }}>
           Active cinema promo codes, redemption caps, and partner bank campaigns.
         </Text>
-      </Card>
+      </GradientBanner>
 
       {offers.map((o) => {
         const pct = Math.round((o.used / o.cap) * 100);
@@ -107,19 +107,19 @@ export function OffersScreen({
             <Text style={{ color: theme.ink, fontSize: 17, fontWeight: '700' }}>{o.title}</Text>
             <Text style={{ color: theme.ink2, fontSize: 13, lineHeight: 19 }}>{o.desc}</Text>
 
-            <View style={[styles.codeBox, { backgroundColor: theme.card2, borderColor: theme.line2 }]}>
+            <View style={[styles.codeBox, { backgroundColor: theme.bg2, borderColor: theme.line2 }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <TagIcon size={15} color={accent} />
-                <Text style={{ color: theme.ink, fontWeight: '700', fontSize: 15, letterSpacing: 1 }}>
+                <Text style={{ color: theme.ink, fontWeight: '800', fontSize: 15, letterSpacing: 1 }}>
                   {o.code}
                 </Text>
               </View>
               <TouchableOpacity
                 onPress={() => togglePause(o.id)}
-                style={[styles.actionPill, { backgroundColor: theme.card, borderColor: theme.line }]}
+                style={[styles.actionPill, { backgroundColor: theme.card, borderColor: theme.line2 }]}
               >
                 {o.paused ? <Play size={13} color={theme.good} /> : <Pause size={13} color={theme.warn} />}
-                <Text style={{ color: theme.ink, fontSize: 12, fontWeight: '600' }}>
+                <Text style={{ color: theme.ink, fontSize: 12, fontWeight: '700' }}>
                   {o.paused ? 'Resume' : 'Pause'}
                 </Text>
               </TouchableOpacity>
@@ -127,9 +127,9 @@ export function OffersScreen({
 
             <View style={styles.statsRow}>
               <Text style={{ color: theme.mute, fontSize: 12 }}>
-                Redemptions: <Text style={{ color: theme.ink, fontWeight: '600' }}>{num(o.used)}/{num(o.cap)}</Text> ({pct}%)
+                Redemptions: <Text style={{ color: theme.ink, fontWeight: '700' }}>{num(o.used)}/{num(o.cap)}</Text> ({pct}%)
               </Text>
-              <Text style={{ color: theme.good, fontSize: 12, fontWeight: '600' }}>
+              <Text style={{ color: theme.good, fontSize: 12, fontWeight: '700' }}>
                 Saved: {inr(o.saved)}
               </Text>
             </View>
@@ -142,8 +142,8 @@ export function OffersScreen({
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, paddingBottom: 110, gap: 12 },
-  title: { fontSize: 22, fontWeight: '600', marginTop: 8, marginBottom: 4 },
+  container: { padding: 16, paddingBottom: 100, gap: 12 },
+  title: { fontSize: 22, fontWeight: '700', marginTop: 10, marginBottom: 4 },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   codeBox: {
     flexDirection: 'row',
@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,

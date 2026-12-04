@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet } from 'react-native';
 import { ChevronDown, ChevronUp, Search } from 'lucide-react-native';
 import { ThemePalette } from '../theme/tokens';
-import { Card, Tag, ProgressBar } from '../components/UI';
+import { Card, GradientBanner, Tag, ProgressBar } from '../components/UI';
 
 const SOP_LIST = [
   {
@@ -64,14 +64,14 @@ export function SopsScreen({ theme }: { theme: ThemePalette }) {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Card theme={theme}>
+      <GradientBanner accent={accent} theme={theme}>
         <Tag theme={theme} label="SOPs & Training" tone="info" />
         <Text style={[styles.title, { color: theme.ink }]}>Cinema SOPs &amp; Checklists</Text>
         <Text style={{ color: theme.ink2, fontSize: 13 }}>
           Standard operating procedures for projection, F&amp;B hygiene, safety, and POS closing.
         </Text>
 
-        <View style={[styles.searchBox, { backgroundColor: theme.card2, borderColor: theme.line2 }]}>
+        <View style={[styles.searchBox, { backgroundColor: theme.bg2, borderColor: theme.line2 }]}>
           <Search size={16} color={theme.mute} />
           <TextInput
             style={[styles.searchInput, { color: theme.ink }]}
@@ -81,7 +81,7 @@ export function SopsScreen({ theme }: { theme: ThemePalette }) {
             placeholderTextColor={theme.mute}
           />
         </View>
-      </Card>
+      </GradientBanner>
 
       {filtered.map((sop) => {
         const isOpen = openId === sop.id;
@@ -110,9 +110,12 @@ export function SopsScreen({ theme }: { theme: ThemePalette }) {
             {isOpen && (
               <View style={[styles.stepsBox, { borderTopColor: theme.line }]}>
                 {sop.steps.map((st, idx) => (
-                  <Text key={idx} style={{ color: theme.ink2, fontSize: 13, lineHeight: 19 }}>
-                    {idx + 1}. {st}
-                  </Text>
+                  <View key={idx} style={styles.stepRow}>
+                    <View style={[styles.stepNum, { backgroundColor: `${accent}22` }]}>
+                      <Text style={{ color: accent, fontSize: 11, fontWeight: '800' }}>{idx + 1}</Text>
+                    </View>
+                    <Text style={{ color: theme.ink2, fontSize: 13, lineHeight: 19, flex: 1 }}>{st}</Text>
+                  </View>
                 ))}
               </View>
             )}
@@ -124,12 +127,12 @@ export function SopsScreen({ theme }: { theme: ThemePalette }) {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, paddingBottom: 110, gap: 12 },
-  title: { fontSize: 22, fontWeight: '600', marginTop: 8, marginBottom: 4 },
+  container: { padding: 16, paddingBottom: 100, gap: 12 },
+  title: { fontSize: 22, fontWeight: '700', marginTop: 10, marginBottom: 4 },
   searchBox: {
     marginTop: 12,
-    height: 42,
-    borderRadius: 12,
+    height: 44,
+    borderRadius: 14,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -138,5 +141,14 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, fontSize: 14 },
   sopHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  stepsBox: { paddingTop: 10, borderTopWidth: 1, gap: 6 },
+  stepsBox: { paddingTop: 12, borderTopWidth: 1, gap: 10 },
+  stepRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  stepNum: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
 });

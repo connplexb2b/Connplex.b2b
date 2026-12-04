@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ViewStyle, StyleProp } from 'react-native';
-import Svg, { Path, Circle } from 'react-native-svg';
+import Svg, { Path, Circle, Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
 import { ThemePalette } from '../theme/tokens';
 
 export function Card({
@@ -16,11 +16,43 @@ export function Card({
     <View
       style={[
         styles.card,
-        { backgroundColor: theme.card, borderColor: theme.line },
+        {
+          backgroundColor: theme.card,
+          borderColor: theme.line,
+        },
         style,
       ]}
     >
       {children}
+    </View>
+  );
+}
+
+export function GradientBanner({
+  accent,
+  theme,
+  children,
+  style,
+}: {
+  accent: string;
+  theme: ThemePalette;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const isDark = theme.mode === 'dark';
+  return (
+    <View style={[styles.bannerWrap, { borderColor: `${accent}44` }, style]}>
+      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
+        <Defs>
+          <LinearGradient id="heroGrad" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0%" stopColor={accent} stopOpacity={isDark ? '0.26' : '0.14'} />
+            <Stop offset="55%" stopColor={theme.card} stopOpacity="1" />
+            <Stop offset="100%" stopColor={theme.card2} stopOpacity="1" />
+          </LinearGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" rx={24} fill="url(#heroGrad)" />
+      </Svg>
+      <View style={styles.bannerInner}>{children}</View>
     </View>
   );
 }
@@ -54,14 +86,16 @@ export function ProgressBar({
   theme,
   percent,
   color,
+  height = 7,
 }: {
   theme: ThemePalette;
   percent: number;
   color?: string;
+  height?: number;
 }) {
   const clamped = Math.max(0, Math.min(100, percent));
   return (
-    <View style={[styles.barTrack, { backgroundColor: theme.track }]}>
+    <View style={[styles.barTrack, { backgroundColor: theme.track, height }]}>
       <View
         style={[
           styles.barFill,
@@ -75,8 +109,8 @@ export function ProgressBar({
 export function Sparkline({
   values,
   color,
-  width = 88,
-  height = 28,
+  width = 110,
+  height = 32,
 }: {
   values: number[];
   color: string;
@@ -89,16 +123,48 @@ export function Sparkline({
   const range = max - min || 1;
   const pts = values.map((v, i) => ({
     x: values.length === 1 ? width / 2 : (i / (values.length - 1)) * width,
-    y: height - 3 - ((v - min) / range) * (height - 6),
+    y: height - 4 - ((v - min) / range) * (height - 8),
   }));
   const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const area = `${d} L${width} ${height} L0 ${height} Z`;
   const last = pts[pts.length - 1];
+  const gradId = `spk_${color.replace(/[^a-zA-Z0-9]/g, '')}`;
 
   return (
     <Svg width={width} height={height} style={{ marginTop: 8 }}>
-      <Path d={d} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-      <Circle cx={last.x} cy={last.y} r={2.8} fill={color} />
+      <Defs>
+        <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0%" stopColor={color} stopOpacity="0.32" />
+          <Stop offset="100%" stopColor={color} stopOpacity="0.0" />
+        </LinearGradient>
+      </Defs>
+      <Path d={area} fill={`url(#${gradId})`} />
+      <Path d={d} fill="none" stroke={color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
+      <Circle cx={last.x} cy={last.y} r={3} fill={color} />
     </Svg>
+  );
+}
+
+export function SectionHeader({
+  theme,
+  title,
+  actionLabel,
+  onAction,
+}: {
+  theme: ThemePalette;
+  title: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <View style={styles.secRow}>
+      <Text style={[styles.secTitle, { color: theme.ink }]}>{title}</Text>
+      {actionLabel && onAction ? (
+        <TouchableOpacity onPress={onAction}>
+          <Text style={{ color: theme.goldt, fontSize: 13, fontWeight: '600' }}>{actionLabel}</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
   );
 }
 
@@ -115,11 +181,11 @@ export function PillButton({
   onPress: () => void;
   primary?: boolean;
   icon?: React.ReactNode;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
     <TouchableOpacity
-      activeOpacity={0.85}
+      activeOpacity={0.86}
       onPress={onPress}
       style={[
         styles.pillBtn,
@@ -141,27 +207,45 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 16,
   },
+  bannerWrap: {
+    borderRadius: 24,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  bannerInner: {
+    padding: 18,
+  },
   tag: {
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 999,
     borderWidth: 1,
     alignSelf: 'flex-start',
   },
   tagText: {
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 0.6,
+    letterSpacing: 0.7,
     textTransform: 'uppercase',
   },
   barTrack: {
-    height: 7,
     borderRadius: 99,
     overflow: 'hidden',
   },
   barFill: {
     height: '100%',
     borderRadius: 99,
+  },
+  secRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  secTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
   pillBtn: {
     height: 42,
