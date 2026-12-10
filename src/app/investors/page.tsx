@@ -815,6 +815,48 @@ export default function InvestorsPage() {
           });
         }
 
+        const isAnnualReturns =
+          activeCategory.toLowerCase() === 'annual returns' ||
+          activeCategory.toLowerCase() === 'annual return';
+        if (isAnnualReturns) {
+          if (!data) {
+            data = {
+              _id: '6805e8297f482b5677025887',
+              title: activeCategory,
+              type: 'Files',
+              parent: '',
+              investorsPdfs: []
+            };
+          }
+          if (!data.investorsPdfs) {
+            data.investorsPdfs = [];
+          }
+
+          const annualReturnPdfs = [
+            {
+              _id: 'a1012202-6000-4000-8000-000000000001',
+              title: 'ANNUAL RETURN FY 2025-26',
+              originalname: 'ANNUAL RETURN FY 2025-26.pdf',
+              fileName: '/uploads/investors/6805e8297f482b5677025887/a1012202-6000-4000-8000-000000000001.pdf',
+              mimeType: 'application/pdf',
+              size: 5113434
+            }
+          ];
+
+          annualReturnPdfs.forEach((ap) => {
+            const exists = data.investorsPdfs.some(
+              (f: any) =>
+                f._id === ap._id ||
+                f.originalname === ap.originalname ||
+                f.fileName === ap.fileName ||
+                (f.title && f.title.toUpperCase().trim() === ap.title)
+            );
+            if (!exists) {
+              data.investorsPdfs.unshift(ap);
+            }
+          });
+        }
+
         // Fetch local database details to merge uploads
         try {
           const localRes = await fetch('/api/investors');
@@ -828,7 +870,9 @@ export default function InvestorsPage() {
                 (activeCategory.toLowerCase() === 'other annoucment' && inv.title.toLowerCase() === 'other annoucment') ||
                 (activeCategory.toLowerCase() === 'others' && inv.title.toLowerCase() === 'others') ||
                 (activeCategory.toLowerCase() === 'shareholding patterns' && inv.title.toLowerCase() === 'shareholding pattern') ||
-                (activeCategory.toLowerCase() === 'shareholding pattern' && inv.title.toLowerCase() === 'shareholding patterns')
+                (activeCategory.toLowerCase() === 'shareholding pattern' && inv.title.toLowerCase() === 'shareholding patterns') ||
+                (activeCategory.toLowerCase() === 'annual returns' && inv.title.toLowerCase() === 'annual return') ||
+                (activeCategory.toLowerCase() === 'annual return' && inv.title.toLowerCase() === 'annual returns')
             );
             
             if (localMatching) {
