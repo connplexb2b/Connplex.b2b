@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import { InvestorFileContent } from '@/models/InvestorFileContent';
+import { readInvestorFileFromGridFS } from '@/lib/admin-investors';
 import fs from 'fs';
 import path from 'path';
 
@@ -85,6 +86,28 @@ export async function GET(
       }
 
       return new Response(fileDoc.data, {
+        status: 200,
+        headers: {
+          'Content-Type': mimeType,
+          'Content-Disposition': `inline; filename="${encodeURIComponent(decodedFilename)}"`,
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      });
+    }
+
+    // 3. Fallback to GridFS for large (>14MB) investor files
+    const gridFsFile = await readInvestorFileFromGridFS(lookupFilenames);
+    if (gridFsFile && gridFsFile.data) {
+      const ext = path.extname(decodedFilename).toLowerCase();
+      let mimeType = gridFsFile.mimeType;
+      if (!mimeType) {
+        if (ext === '.pdf') mimeType = 'application/pdf';
+        else if (ext === '.mp3') mimeType = 'audio/mpeg';
+        else if (ext === '.wav') mimeType = 'audio/wav';
+        else mimeType = 'application/octet-stream';
+      }
+
+      return new Response(gridFsFile.data as any, {
         status: 200,
         headers: {
           'Content-Type': mimeType,

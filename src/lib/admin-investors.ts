@@ -1,11 +1,15 @@
 import { promises as fs } from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
+import mongoose from 'mongoose';
 import type { Investor, InvestorFileType, InvestorFile } from '@/lib/media-utils';
 import { connectToDatabase } from '@/lib/db';
 import { Investor as InvestorModel } from '@/models/Investor';
 import { InvestorFileContent as InvestorFileContentModel } from '@/models/InvestorFileContent';
 import { ALL_PREDEFINED_SECTIONS, doSectionTitlesMatch } from '@/lib/investor-sections';
+
+const BSON_SAFE_FILE_LIMIT = 14 * 1024 * 1024; // 14MB (below MongoDB 16MB BSON doc limit)
+const INVESTOR_GRIDFS_BUCKET = 'investorfiles';
 
 export type { Investor, InvestorFileType, InvestorFile };
 export { formatDate, formatFileSize, getAcceptForType } from '@/lib/media-utils';
@@ -210,11 +214,12 @@ export async function deleteInvestor(id: string): Promise<boolean> {
   const doc = await InvestorModel.findOne({ id });
   if (!doc) return false;
 
-  // Delete all file contents associated with this investor from InvestorFileContent
+  // Delete all file contents associated with this investor from InvestorFileContent & GridFS
   try {
     const fileNames = doc.files.map((f: any) => f.storedName);
     if (fileNames.length > 0) {
       await InvestorFileContentModel.deleteMany({ filename: { $in: fileNames } });
+      await deleteFromInvestorGridFS(fileNames);
     }
   } catch (err) {
     console.error('Failed to delete file contents from MongoDB:', err);
@@ -234,21 +239,24 @@ export async function deleteInvestor(id: string): Promise<boolean> {
   return true;
 }
 
-export async function addFileToInvestor(
-  investorId: string,
-  file: File,
-  customTitle?: string
-): Promise<{ investor: Investor; file: InvestorFile } | { error: string }> {
-  await connectToDatabase();
-  const doc = await InvestorModel.findOne({ id: investorId });
-  if (!doc) return { error: 'Investor not found' };
-
+export function validateInvestorFileMeta(
+  fileName: string,
+  mimeType: string,
+  size: number
+): { isPdf: boolean; isAudio: boolean; fileExt: string; mime: string } | { error: string } {
   const maxSize = 50 * 1024 * 1024;
-  if (file.size > maxSize) return { error: 'File exceeds 50MB limit' };
+  if (size > maxSize) return { error: 'File exceeds 50MB limit' };
 
-  const ext = path.extname(file.name).toLowerCase();
-  const isPdf = ext === '.pdf' || file.type === 'application/pdf' || file.type === 'application/octet-stream' || file.type === 'application/x-pdf';
-  const isAudio = ['.mp3', '.wav', '.m4a', '.ogg', '.webm', '.aac'].includes(ext) || file.type.startsWith('audio/');
+  const ext = path.extname(fileName || '').toLowerCase();
+  const mimeLower = (mimeType || '').toLowerCase();
+  const isPdf =
+    ext === '.pdf' ||
+    mimeLower === 'application/pdf' ||
+    mimeLower === 'application/octet-stream' ||
+    mimeLower === 'application/x-pdf';
+  const isAudio =
+    ['.mp3', '.wav', '.m4a', '.ogg', '.webm', '.aac'].includes(ext) ||
+    mimeLower.startsWith('audio/');
 
   if (!isPdf && !isAudio) {
     return {
@@ -256,41 +264,132 @@ export async function addFileToInvestor(
     };
   }
 
+  const fileExt = ext || (isPdf ? '.pdf' : '.mp3');
+  const mime = mimeType || (isPdf ? 'application/pdf' : 'audio/mpeg');
+  return { isPdf, isAudio, fileExt, mime };
+}
+
+async function saveToInvestorGridFS(filename: string, buffer: Buffer, mimeType: string): Promise<void> {
+  const db = mongoose.connection.db;
+  if (!db) throw new Error('Database not connected');
+  const bucket = new mongoose.mongo.GridFSBucket(db, { bucketName: INVESTOR_GRIDFS_BUCKET });
+
+  // Remove any existing GridFS entries with the same filename before uploading
+  const existing = await bucket.find({ filename }).toArray();
+  for (const item of existing) {
+    await bucket.delete(item._id);
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const uploadStream = bucket.openUploadStream(filename, {
+      metadata: { mimeType },
+    });
+    uploadStream.on('error', reject);
+    uploadStream.on('finish', () => resolve());
+    uploadStream.end(buffer);
+  });
+}
+
+async function deleteFromInvestorGridFS(filenames: string[]): Promise<void> {
+  const db = mongoose.connection.db;
+  if (!db || filenames.length === 0) return;
+  const bucket = new mongoose.mongo.GridFSBucket(db, { bucketName: INVESTOR_GRIDFS_BUCKET });
+  const existing = await bucket.find({ filename: { $in: filenames } }).toArray();
+  for (const item of existing) {
+    await bucket.delete(item._id);
+  }
+}
+
+export async function readInvestorFileFromGridFS(
+  filenames: string[]
+): Promise<{ data: Buffer; mimeType?: string } | null> {
+  try {
+    await connectToDatabase();
+    const db = mongoose.connection.db;
+    if (!db || filenames.length === 0) return null;
+    const bucket = new mongoose.mongo.GridFSBucket(db, { bucketName: INVESTOR_GRIDFS_BUCKET });
+    const fileDoc: any = await bucket.find({ filename: { $in: filenames } }).limit(1).next();
+    if (!fileDoc) return null;
+
+    const chunks: Buffer[] = [];
+    await new Promise<void>((resolve, reject) => {
+      const downloadStream = bucket.openDownloadStream(fileDoc._id);
+      downloadStream.on('data', (chunk: Buffer) => chunks.push(chunk));
+      downloadStream.on('error', reject);
+      downloadStream.on('end', () => resolve());
+    });
+
+    return {
+      data: Buffer.concat(chunks),
+      mimeType: fileDoc.metadata?.mimeType,
+    };
+  } catch (err) {
+    console.error('Failed to read file from GridFS:', err);
+    return null;
+  }
+}
+
+export async function addBufferToInvestor(
+  investorId: string,
+  fileData: { fileName: string; mimeType: string; size: number; buffer: Buffer },
+  customTitle?: string
+): Promise<{ investor: Investor; file: InvestorFile } | { error: string }> {
+  await connectToDatabase();
+  const doc = await InvestorModel.findOne({ id: investorId });
+  if (!doc) return { error: 'Investor not found' };
+
+  const validation = validateInvestorFileMeta(fileData.fileName, fileData.mimeType, fileData.size);
+  if ('error' in validation) return validation;
+
+  const { isPdf, fileExt, mime } = validation;
+
   // Auto-adapt investor category type if needed
   if (isPdf && doc.type === 'audio') {
     doc.type = 'pdf';
   }
 
-  const fileExt = ext || (isPdf ? '.pdf' : '.mp3');
   const storedName = `${randomUUID()}${fileExt}`;
-  const mime = file.type || (isPdf ? 'application/pdf' : 'audio/mpeg');
-  
-  const buffer = Buffer.from(await file.arrayBuffer());
+  const buffer = fileData.buffer;
 
   // Determine user title or clean fallback
-  const finalTitle = customTitle && customTitle.trim()
-    ? customTitle.trim()
-    : file.name.replace(/\.pdf$/i, '').replace(/\.mp3$/i, '').trim();
+  const finalTitle =
+    customTitle && customTitle.trim()
+      ? customTitle.trim()
+      : fileData.fileName.replace(/\.pdf$/i, '').replace(/\.mp3$/i, '').trim();
 
-  // Save raw binary file content to MongoDB under storedName, file.name, and title if distinct
+  // Save raw binary file content to MongoDB (InvestorFileContent for <=14MB, GridFS for >14MB)
   try {
-    await InvestorFileContentModel.findOneAndUpdate(
-      { filename: storedName },
-      { $set: { filename: storedName, data: buffer, mimeType: mime, updatedAt: new Date() } },
-      { upsert: true }
-    );
-    await InvestorFileContentModel.findOneAndUpdate(
-      { filename: file.name },
-      { $set: { filename: file.name, data: buffer, mimeType: mime, updatedAt: new Date() } },
-      { upsert: true }
-    );
-    if (finalTitle && finalTitle !== file.name) {
-      const titleFilename = finalTitle.endsWith(fileExt) ? finalTitle : `${finalTitle}${fileExt}`;
+    const titleFilename =
+      finalTitle && finalTitle !== fileData.fileName
+        ? finalTitle.endsWith(fileExt)
+          ? finalTitle
+          : `${finalTitle}${fileExt}`
+        : null;
+
+    if (buffer.length <= BSON_SAFE_FILE_LIMIT) {
       await InvestorFileContentModel.findOneAndUpdate(
-        { filename: titleFilename },
-        { $set: { filename: titleFilename, data: buffer, mimeType: mime, updatedAt: new Date() } },
+        { filename: storedName },
+        { $set: { filename: storedName, data: buffer, mimeType: mime, updatedAt: new Date() } },
         { upsert: true }
       );
+      await InvestorFileContentModel.findOneAndUpdate(
+        { filename: fileData.fileName },
+        { $set: { filename: fileData.fileName, data: buffer, mimeType: mime, updatedAt: new Date() } },
+        { upsert: true }
+      );
+      if (titleFilename) {
+        await InvestorFileContentModel.findOneAndUpdate(
+          { filename: titleFilename },
+          { $set: { filename: titleFilename, data: buffer, mimeType: mime, updatedAt: new Date() } },
+          { upsert: true }
+        );
+      }
+    } else {
+      await saveToInvestorGridFS(storedName, buffer, mime);
+      await saveToInvestorGridFS(fileData.fileName, buffer, mime);
+      if (titleFilename) {
+        await saveToInvestorGridFS(titleFilename, buffer, mime);
+      }
     }
   } catch (err: any) {
     console.error('Failed to write file to MongoDB:', err);
@@ -301,24 +400,24 @@ export async function addFileToInvestor(
   try {
     const dir = await ensureUploadDir(investorId);
     await fs.writeFile(path.join(dir, storedName), buffer);
-    await fs.writeFile(path.join(dir, file.name), buffer);
+    await fs.writeFile(path.join(dir, path.basename(fileData.fileName)), buffer);
   } catch (err) {
     console.warn('Silent warning: Failed to write file to local filesystem:', err);
   }
 
   const stored: InvestorFile = {
     id: randomUUID(),
-    originalName: file.name,
+    originalName: fileData.fileName,
     storedName,
     url: `/uploads/investors/${investorId}/${storedName}`,
     mimeType: mime,
-    size: file.size,
+    size: fileData.size,
     title: finalTitle,
   };
 
   // Place newest uploaded documents at the top of the list
   doc.files.unshift(stored);
-  doc.updatedAt = new Date().toISOString();
+  doc.updatedAt = new Date();
   await doc.save();
 
   // Try to write to local JSON for fallback asynchronously
@@ -336,12 +435,30 @@ export async function addFileToInvestor(
       url: f.url,
       mimeType: f.mimeType,
       size: f.size,
-      title: f.title
+      title: f.title,
     })),
-    updatedAt: doc.updatedAt ? doc.updatedAt.toISOString() : new Date().toISOString()
+    updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : new Date().toISOString(),
   };
 
   return { investor: updatedInvestor, file: stored };
+}
+
+export async function addFileToInvestor(
+  investorId: string,
+  file: File,
+  customTitle?: string
+): Promise<{ investor: Investor; file: InvestorFile } | { error: string }> {
+  const buffer = Buffer.from(await file.arrayBuffer());
+  return addBufferToInvestor(
+    investorId,
+    {
+      fileName: file.name,
+      mimeType: file.type,
+      size: file.size || buffer.length,
+      buffer,
+    },
+    customTitle
+  );
 }
 
 export async function updateInvestorFileTitle(
@@ -467,9 +584,10 @@ export async function removeFileFromInvestor(
     };
   }
 
-  // Remove raw file data from MongoDB
+  // Remove raw file data from MongoDB & GridFS
   try {
     await InvestorFileContentModel.deleteOne({ filename: file.storedName });
+    await deleteFromInvestorGridFS([file.storedName, file.originalName].filter(Boolean));
   } catch (err) {
     console.error('Failed to delete file from MongoDB:', err);
   }

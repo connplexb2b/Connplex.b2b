@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { Investor, InvestorFileType, InvestorFile } from '@/lib/media-utils';
 import { formatFileSize, getAcceptForType } from '@/lib/media-utils';
 import { INVESTOR_SECTION_GROUPS, ALL_PREDEFINED_SECTIONS } from '@/lib/investor-sections';
+import { uploadInvestorFile, parseApiError } from '@/lib/investor-upload-client';
 
 interface PendingFileItem {
   file: File;
@@ -28,6 +29,7 @@ export default function InvestorForm({ mode, initial, showHeader = true }: Inves
   const [pendingFiles, setPendingFiles] = useState<PendingFileItem[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState('');
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -75,20 +77,14 @@ export default function InvestorForm({ mode, initial, showHeader = true }: Inves
   };
 
   const uploadFileToInvestor = async (investorId: string, item: PendingFileItem) => {
-    const formData = new FormData();
-    formData.append('file', item.file);
-    if (item.title) {
-      formData.append('title', item.title.trim());
-    }
-    const res = await fetch(`/api/admin/investors/${investorId}/upload`, {
-      method: 'POST',
-      body: formData,
+    return uploadInvestorFile({
+      investorId,
+      file: item.file,
+      title: item.title,
+      onProgress: (pct) => {
+        setUploadStatus(`Uploading "${item.title || item.file.name}" (${pct}%)…`);
+      },
     });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || 'Upload failed');
-    }
-    return res.json() as Promise<{ investor: Investor; file: InvestorFile }>;
   };
 
   const removeStoredFile = async (fileId: string, docTitle: string) => {
@@ -156,26 +152,30 @@ export default function InvestorForm({ mode, initial, showHeader = true }: Inves
     }
 
     setSaving(true);
+    setUploadStatus('');
     setError('');
     setSuccessMsg('');
 
     try {
       if (mode === 'create') {
-        const formData = new FormData();
-        formData.append('title', title.trim());
-        formData.append('type', type);
-        formData.append('parent', parent.trim());
-        formData.append('fileTitles', JSON.stringify(pendingFiles.map((p) => p.title)));
-        pendingFiles.forEach((p) => formData.append('files', p.file));
-
         const res = await fetch('/api/admin/investors', {
           method: 'POST',
-          body: formData,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: title.trim(),
+            type,
+            parent: parent.trim(),
+          }),
         });
         if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.error || 'Failed to create section');
+          throw new Error(await parseApiError(res, 'Failed to create section'));
         }
+        const createdInvestor = (await res.json()) as Investor;
+
+        for (const item of pendingFiles) {
+          await uploadFileToInvestor(createdInvestor.id, item);
+        }
+
         router.push('/admin/investors');
         router.refresh();
         return;
@@ -188,8 +188,7 @@ export default function InvestorForm({ mode, initial, showHeader = true }: Inves
         body: JSON.stringify({ title: title.trim(), type, parent: parent.trim() }),
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'Failed to update section');
+        throw new Error(await parseApiError(res, 'Failed to update section'));
       }
 
       let currentInvestor = (await res.json()) as Investor;
@@ -211,6 +210,7 @@ export default function InvestorForm({ mode, initial, showHeader = true }: Inves
       setError(err instanceof Error ? err.message : 'Something went wrong');
     } finally {
       setSaving(false);
+      setUploadStatus('');
     }
   };
 
@@ -710,7 +710,7 @@ export default function InvestorForm({ mode, initial, showHeader = true }: Inves
           }}
         >
           {saving
-            ? '⏳ Saving Updates…'
+            ? `⏳ ${uploadStatus || 'Saving Updates…'}`
             : mode === 'create'
             ? '🚀 Create Section & Upload Documents'
             : '💾 Save All Changes'}

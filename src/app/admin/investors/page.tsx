@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { Investor, InvestorFile } from '@/lib/media-utils';
 import { formatDate, formatFileSize } from '@/lib/media-utils';
 import { INVESTOR_SECTION_GROUPS, ALL_PREDEFINED_SECTIONS } from '@/lib/investor-sections';
+import { uploadInvestorFile } from '@/lib/investor-upload-client';
 
 interface FlatDocumentItem {
   sectionId: string;
@@ -33,6 +34,7 @@ export default function InvestorsListPage() {
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadDragOver, setUploadDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -203,26 +205,17 @@ export default function InvestorsListPage() {
     const docName = uploadDocumentTitle.trim() || uploadFile.name.replace(/\.pdf$/i, '').trim();
 
     setUploading(true);
+    setUploadProgress(0);
     setUploadError('');
 
     try {
-      const formData = new FormData();
-      formData.append('file', uploadFile);
-      formData.append('sectionTitle', targetTitle);
-      if (targetCategory) {
-        formData.append('parent', targetCategory);
-      }
-      formData.append('title', docName);
-
-      const res = await fetch('/api/admin/investors/upload', {
-        method: 'POST',
-        body: formData,
+      const data = await uploadInvestorFile({
+        file: uploadFile,
+        sectionTitle: targetTitle,
+        parent: targetCategory || undefined,
+        title: docName,
+        onProgress: (pct) => setUploadProgress(pct),
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to upload document');
-      }
 
       setIsUploadModalOpen(false);
       showNotification(
@@ -238,6 +231,7 @@ export default function InvestorsListPage() {
       setUploadError(err.message || 'Something went wrong during upload');
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -1406,7 +1400,9 @@ export default function InvestorsListPage() {
                     cursor: uploading || !uploadFile ? 'not-allowed' : 'pointer',
                   }}
                 >
-                  {uploading ? '⏳ Uploading…' : '🚀 Upload Document Now'}
+                  {uploading
+                    ? `⏳ Uploading${uploadProgress !== null ? ` (${uploadProgress}%)` : ''}…`
+                    : '🚀 Upload Document Now'}
                 </button>
               </div>
             </form>

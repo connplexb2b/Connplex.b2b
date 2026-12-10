@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { connectToDatabase } from '@/lib/db';
 import { InvestorFileContent } from '@/models/InvestorFileContent';
+import { readInvestorFileFromGridFS } from '@/lib/admin-investors';
 
 export async function GET(
   request: Request,
@@ -48,7 +49,7 @@ export async function GET(
     } catch {}
   }
 
-  // 4. Search in MongoDB InvestorFileContent
+  // 4. Search in MongoDB InvestorFileContent & GridFS fallback
   if (!fileBuffer) {
     try {
       await connectToDatabase();
@@ -56,6 +57,12 @@ export async function GET(
       if (doc && doc.data) {
         fileBuffer = doc.data as Buffer;
         customMimeType = doc.mimeType;
+      } else {
+        const gridFsFile = await readInvestorFileFromGridFS([filename]);
+        if (gridFsFile && gridFsFile.data) {
+          fileBuffer = gridFsFile.data;
+          customMimeType = gridFsFile.mimeType || null;
+        }
       }
     } catch (dbErr) {
       console.error('Failed to search file in MongoDB:', dbErr);
