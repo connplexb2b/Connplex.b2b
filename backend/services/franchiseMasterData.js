@@ -18,21 +18,6 @@ export const MASTER_FRANCHISES = [
     status: 'ACTIVE',
   },
   {
-    franchiseCode: 'FR-SB01',
-    name: 'Connplex Premiere South Bopal',
-    city: 'Ahmedabad',
-    state: 'Gujarat',
-    vistaCinemaId: 'SOUTH BOPA',
-    vistaCinemaName: 'South Bopal',
-    screenCount: 3,
-    totalSeatCapacity: 350,
-    partnerName: 'Mehul Mehta',
-    partnerEmail: 'southbopal@theconnplex.com',
-    partnerContact: '+91 9511310116',
-    locationKey: 'southbopal',
-    status: 'ACTIVE',
-  },
-  {
     franchiseCode: 'FR-CN01',
     name: 'Connplex Smart Luxe CG Road',
     city: 'Ahmedabad',
@@ -64,17 +49,17 @@ export const MASTER_FRANCHISES = [
   },
   {
     franchiseCode: 'FR-CN03',
-    name: 'Connplex Royal Jodhpur',
-    city: 'Jodhpur',
-    state: 'Rajasthan',
+    name: 'CONNPLEX CINEMAS - SOUTH BOPAL',
+    city: 'Ahmedabad',
+    state: 'Gujarat',
     vistaCinemaId: 'CN03',
-    vistaCinemaName: 'Jodhpur Mall',
-    screenCount: 4,
-    totalSeatCapacity: 440,
-    partnerName: 'Surendra Rathore',
-    partnerEmail: 'jodhpur@theconnplex.com',
-    partnerContact: '+91 9511310118',
-    locationKey: 'jodhpur',
+    vistaCinemaName: 'CONNPLEX CINEMAS - SOUTH BOPAL',
+    screenCount: 3,
+    totalSeatCapacity: 350,
+    partnerName: 'Ahmedabad Partner',
+    partnerEmail: 'south-bopal@theconnplex.com',
+    partnerContact: '+91 9511310116',
+    locationKey: 'south-bopal',
     status: 'ACTIVE',
   },
   {
@@ -194,7 +179,7 @@ export function findFranchiseByCodeOrId(identifier) {
   if (cleaned === 'GANDHINAGAR' || cleaned === 'C0' || cleaned === 'ALL') {
     return MASTER_FRANCHISES.find((f) => f.franchiseCode === 'FR-CN02') || null;
   }
-  if (cleaned === 'JODHPUR' || cleaned === 'C1') {
+  if (cleaned === 'SOUTHBOPAL' || cleaned === 'SOUTH-BOPAL' || cleaned === 'SOUTH BOPAL' || cleaned === 'SOUTH BOPA' || cleaned === 'FR-SB01' || cleaned === 'JODHPUR' || cleaned === 'C1') {
     return MASTER_FRANCHISES.find((f) => f.vistaCinemaId === 'CN03') || null;
   }
   if (cleaned === 'JAIPUR' || cleaned === 'C2') {
