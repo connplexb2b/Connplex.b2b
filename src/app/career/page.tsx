@@ -332,10 +332,16 @@ const CareerPage = () => {
         }
     };
 
-    // File selection handler with size check (10MB limit)
+    // File selection handler with extension & size check (10MB limit)
     const handleFileChange = (file: File | null) => {
         if (!file) {
             setSelectedFile(null);
+            return;
+        }
+        const lowerName = file.name.toLowerCase();
+        if (!lowerName.endsWith('.pdf') && !lowerName.endsWith('.doc') && !lowerName.endsWith('.docx')) {
+            alert('Unsupported file type. Please upload a PDF, DOC, or DOCX resume.');
+            if (fileInputRef.current) fileInputRef.current.value = '';
             return;
         }
         if (file.size > 10 * 1024 * 1024) {
@@ -352,36 +358,47 @@ const CareerPage = () => {
         setIsSubmitting(true);
         setErrorMessage('');
 
-        const payload = {
-            fullName,
-            email,
-            phone,
-            position: selectedJob ? selectedJob.title : (department || 'General Application'),
-            experience: department || '',
-            coverLetter: message,
-            cvUrl: selectedFile ? selectedFile.name : ''
-        };
+        const positionValue = selectedJob ? selectedJob.title : (department || 'General Application');
+        const experienceValue = department || '';
+
+        const formData = new FormData();
+        formData.append('fullName', fullName);
+        formData.append('email', email);
+        formData.append('phone', phone);
+        formData.append('position', positionValue);
+        formData.append('experience', experienceValue);
+        formData.append('coverLetter', message);
+        if (selectedFile) {
+            formData.append('resume', selectedFile);
+            formData.append('cvUrl', selectedFile.name);
+        }
 
         try {
-            // First attempt submission to the internal API route
+            // Submit multipart form data to the internal API route so the CV binary is stored
             let response = await fetch('/api/forms/career-application', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(payload),
+                body: formData,
             }).catch(() => null);
 
-            // Fallback to configured external API URL if internal returns non-ok or failed
-            if (!response || !response.ok) {
+            // Fallback to configured external API URL only if internal route is unreachable (network/5xx)
+            if (!response || response.status >= 500) {
                 const apiUrl = getApiUrl();
                 if (apiUrl) {
+                    const fallbackPayload = {
+                        fullName,
+                        email,
+                        phone,
+                        position: positionValue,
+                        experience: experienceValue,
+                        coverLetter: message,
+                        cvUrl: selectedFile ? selectedFile.name : ''
+                    };
                     response = await fetch(`${apiUrl}/api/forms/career-application`, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
                         },
-                        body: JSON.stringify(payload),
+                        body: JSON.stringify(fallbackPayload),
                     });
                 }
             }

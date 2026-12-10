@@ -11,6 +11,11 @@ interface Application {
   experience?: string;
   coverLetter?: string;
   cvUrl?: string;
+  cvFileId?: string;
+  cvFileName?: string;
+  cvMimeType?: string;
+  cvSize?: number;
+  hasCvFile?: boolean;
   status?: string;
   notes?: string;
   createdAt: string;
@@ -168,17 +173,25 @@ export default function CareerApplicationsPage() {
     }
 
     const headers = ['Full Name', 'Email', 'Phone', 'Position', 'Department', 'Status', 'Date', 'Cover Letter', 'CV File'];
-    const rows = applications.map((app) => [
-      `"${app.fullName || ''}"`,
-      `"${app.email || ''}"`,
-      `"${app.phone || ''}"`,
-      `"${app.position || ''}"`,
-      `"${app.experience || ''}"`,
-      `"${app.status || 'New'}"`,
-      `"${new Date(app.createdAt).toLocaleDateString()}"`,
-      `"${(app.coverLetter || '').replace(/"/g, '""')}"`,
-      `"${app.cvUrl || ''}"`,
-    ]);
+    const rows = applications.map((app) => {
+      const cvInfo = getCvDownloadInfo(app);
+      const exportCv = cvInfo.downloadUrl
+        ? cvInfo.downloadUrl.startsWith('http')
+          ? cvInfo.downloadUrl
+          : `${window.location.origin}${cvInfo.downloadUrl}`
+        : cvInfo.displayName;
+      return [
+        `"${app.fullName || ''}"`,
+        `"${app.email || ''}"`,
+        `"${app.phone || ''}"`,
+        `"${app.position || ''}"`,
+        `"${app.experience || ''}"`,
+        `"${app.status || 'New'}"`,
+        `"${new Date(app.createdAt).toLocaleDateString()}"`,
+        `"${(app.coverLetter || '').replace(/"/g, '""')}"`,
+        `"${exportCv}"`,
+      ];
+    });
 
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
     const encodedUri = encodeURI(csvContent);
@@ -188,6 +201,42 @@ export default function CareerApplicationsPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const getCvDownloadInfo = (app: Application) => {
+    const rawUrl = (app.cvUrl || '').trim();
+    const isExternal = rawUrl.startsWith('http://') || rawUrl.startsWith('https://');
+    const isDownloadable = Boolean(
+      app.hasCvFile ||
+      app.cvFileId ||
+      isExternal ||
+      rawUrl.startsWith('/api/') ||
+      rawUrl.startsWith('/uploads/')
+    );
+    const displayName =
+      app.cvFileName ||
+      (rawUrl && !rawUrl.startsWith('/api/') ? rawUrl.split('/').pop() || rawUrl : '') ||
+      (isDownloadable ? 'Candidate_CV.pdf' : '');
+    const downloadUrl = isDownloadable
+      ? isExternal
+        ? rawUrl
+        : `/api/admin/careers/${app._id}/cv`
+      : '';
+    const isPdf =
+      displayName.toLowerCase().endsWith('.pdf') ||
+      app.cvMimeType === 'application/pdf';
+    const previewUrl = isDownloadable && !isExternal && isPdf
+      ? `/api/admin/careers/${app._id}/cv?inline=1`
+      : '';
+
+    return { isDownloadable, displayName, downloadUrl, previewUrl, isExternal };
+  };
+
+  const formatBytes = (bytes?: number) => {
+    if (!bytes || bytes <= 0) return '';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
 
   const getInitials = (name: string) => {
@@ -504,31 +553,90 @@ export default function CareerApplicationsPage() {
                     </td>
 
                     <td>
-                      {app.cvUrl ? (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.35rem',
-                            padding: '0.25rem 0.5rem',
-                            background: '#f4f4f5',
-                            border: '1px solid #e4e4e7',
-                            borderRadius: '4px',
-                            fontSize: '0.76rem',
-                            color: '#3f3f46',
-                            maxWidth: '180px',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                          title={app.cvUrl}
-                        >
-                          <i className="fa-regular fa-file-pdf" style={{ color: '#dc2626' }} />
-                          {app.cvUrl}
-                        </span>
-                      ) : (
-                        <span style={{ color: 'var(--admin-muted)', fontSize: '0.75rem' }}>No file</span>
-                      )}
+                      {(() => {
+                        const cvInfo = getCvDownloadInfo(app);
+                        if (!cvInfo.displayName && !cvInfo.isDownloadable) {
+                          return <span style={{ color: 'var(--admin-muted)', fontSize: '0.75rem' }}>No file</span>;
+                        }
+                        if (cvInfo.isDownloadable) {
+                          return (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                              <a
+                                href={cvInfo.downloadUrl}
+                                download={cvInfo.displayName}
+                                target={cvInfo.isExternal ? '_blank' : undefined}
+                                rel={cvInfo.isExternal ? 'noopener noreferrer' : undefined}
+                                onClick={(e) => e.stopPropagation()}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.35rem',
+                                  padding: '0.28rem 0.6rem',
+                                  background: '#ecfdf5',
+                                  border: '1px solid #a7f3d0',
+                                  borderRadius: '5px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: 600,
+                                  color: '#047857',
+                                  textDecoration: 'none',
+                                  maxWidth: '190px',
+                                }}
+                                title={`Download ${cvInfo.displayName}`}
+                              >
+                                <i className="fa-solid fa-download" style={{ flexShrink: 0 }} />
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {cvInfo.displayName}
+                                </span>
+                              </a>
+                              {cvInfo.previewUrl && (
+                                <a
+                                  href={cvInfo.previewUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  style={{
+                                    padding: '0.28rem 0.45rem',
+                                    background: '#f4f4f5',
+                                    border: '1px solid #e4e4e7',
+                                    borderRadius: '5px',
+                                    fontSize: '0.72rem',
+                                    color: '#3f3f46',
+                                    textDecoration: 'none',
+                                  }}
+                                  title="Preview PDF in new tab"
+                                >
+                                  <i className="fa-solid fa-arrow-up-right-from-square" />
+                                </a>
+                              )}
+                            </div>
+                          );
+                        }
+                        return (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              padding: '0.25rem 0.5rem',
+                              background: '#fef2f2',
+                              border: '1px solid #fecaca',
+                              borderRadius: '4px',
+                              fontSize: '0.74rem',
+                              color: '#991b1b',
+                              maxWidth: '190px',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                            title={`Legacy submission: "${cvInfo.displayName}" (file binary was not uploaded)`}
+                          >
+                            <i className="fa-regular fa-file-pdf" />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {cvInfo.displayName} (no file)
+                            </span>
+                          </span>
+                        );
+                      })()}
                     </td>
 
                     <td>
@@ -797,29 +905,66 @@ export default function CareerApplicationsPage() {
                 <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--admin-muted)', display: 'block', marginBottom: '0.4rem' }}>
                   Resume / CV Uploaded
                 </span>
-                {selectedApp.cvUrl ? (
-                  <div
-                    style={{
-                      background: '#fafafa',
-                      border: '1px solid #e4e4e7',
-                      borderRadius: '8px',
-                      padding: '0.75rem 1rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.75rem',
-                    }}
-                  >
-                    <i className="fa-solid fa-file-lines" style={{ color: 'var(--admin-gold)', fontSize: '1.5rem' }} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <p style={{ margin: 0, fontSize: '0.88rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {selectedApp.cvUrl}
-                      </p>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--admin-muted)' }}>Attached with application</span>
+                {(() => {
+                  const cvInfo = getCvDownloadInfo(selectedApp);
+                  if (!cvInfo.displayName && !cvInfo.isDownloadable) {
+                    return <p style={{ color: 'var(--admin-muted)', fontSize: '0.85rem', margin: 0 }}>No CV file was provided.</p>;
+                  }
+                  return (
+                    <div
+                      style={{
+                        background: '#fafafa',
+                        border: '1px solid #e4e4e7',
+                        borderRadius: '8px',
+                        padding: '0.75rem 1rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.75rem',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flex: 1, minWidth: 0 }}>
+                        <i className="fa-solid fa-file-lines" style={{ color: 'var(--admin-gold)', fontSize: '1.5rem' }} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <p style={{ margin: 0, fontSize: '0.88rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#18181b' }}>
+                            {cvInfo.displayName}
+                          </p>
+                          <span style={{ fontSize: '0.75rem', color: cvInfo.isDownloadable ? 'var(--admin-muted)' : '#b91c1c' }}>
+                            {cvInfo.isDownloadable
+                              ? `Attached with application${selectedApp.cvSize ? ` • ${formatBytes(selectedApp.cvSize)}` : ''}`
+                              : 'Legacy submission: only filename was saved (file binary not uploaded)'}
+                          </span>
+                        </div>
+                      </div>
+                      {cvInfo.isDownloadable && (
+                        <div style={{ display: 'flex', gap: '0.5rem', flexShrink: 0 }}>
+                          {cvInfo.previewUrl && (
+                            <a
+                              href={cvInfo.previewUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="admin-btn admin-btn-outline"
+                              style={{ fontSize: '0.78rem', textDecoration: 'none', padding: '0.4rem 0.75rem' }}
+                            >
+                              <i className="fa-solid fa-eye" /> View
+                            </a>
+                          )}
+                          <a
+                            href={cvInfo.downloadUrl}
+                            download={cvInfo.displayName}
+                            target={cvInfo.isExternal ? '_blank' : undefined}
+                            rel={cvInfo.isExternal ? 'noopener noreferrer' : undefined}
+                            className="admin-btn admin-btn-primary"
+                            style={{ fontSize: '0.78rem', textDecoration: 'none', padding: '0.4rem 0.85rem' }}
+                          >
+                            <i className="fa-solid fa-download" /> Download CV
+                          </a>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ) : (
-                  <p style={{ color: 'var(--admin-muted)', fontSize: '0.85rem', margin: 0 }}>No CV file name was provided.</p>
-                )}
+                  );
+                })()}
               </div>
 
               {/* Cover Letter / Why Connplex */}

@@ -107,19 +107,39 @@ function SubmissionsContent() {
             <tbody>
               {docs.map((doc: any, i: number) => (
                 <tr key={doc._id || i}>
-                  {allKeys.map((k: string) => (
-                    <td
-                      key={k}
-                      style={{
-                        maxWidth: '200px',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {typeof doc[k] === 'object' ? JSON.stringify(doc[k]) : String(doc[k] ?? '—')}
-                    </td>
-                  ))}
+                  {allKeys.map((k: string) => {
+                    const val = doc[k];
+                    const strVal = typeof val === 'object' ? JSON.stringify(val) : String(val ?? '—');
+                    const isFileLink =
+                      k === 'cvUrl' &&
+                      typeof val === 'string' &&
+                      (val.startsWith('/api/') || val.startsWith('/uploads/') || val.startsWith('http://') || val.startsWith('https://'));
+
+                    return (
+                      <td
+                        key={k}
+                        style={{
+                          maxWidth: '200px',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {isFileLink ? (
+                          <a
+                            href={val}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: '#047857', fontWeight: 600, textDecoration: 'underline' }}
+                          >
+                            Download CV
+                          </a>
+                        ) : (
+                          strVal
+                        )}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>

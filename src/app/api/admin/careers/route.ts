@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import mongoose from 'mongoose';
 import { isAdminAuthenticated, unauthorizedResponse } from '@/lib/admin-auth';
+import { CareerCvFile } from '@/models/CareerCvFile';
 import { ObjectId } from 'mongodb';
 
 export const dynamic = 'force-dynamic';
@@ -51,12 +52,53 @@ export async function GET(request: Request) {
     }
 
     const total = await col.countDocuments(query);
-    const applications = await col
+    const rawApplications = await col
       .find(query)
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .toArray();
+
+    // Check which applications have stored CV binaries without fetching file bytes
+    const appIds = rawApplications.map((a: any) => String(a._id));
+    const fileIds = rawApplications.map((a: any) => a.cvFileId).filter(Boolean);
+    const cvDocs =
+      appIds.length > 0
+        ? await CareerCvFile.find(
+            {
+              $or: [
+                { applicationId: { $in: appIds } },
+                ...(fileIds.length > 0 ? [{ fileId: { $in: fileIds } }] : []),
+              ],
+            },
+            { applicationId: 1, fileId: 1, originalName: 1, size: 1 }
+          ).lean()
+        : [];
+
+    const cvByAppId = new Map<string, any>();
+    const cvByFileId = new Map<string, any>();
+    for (const cv of cvDocs as any[]) {
+      if (cv.applicationId) cvByAppId.set(String(cv.applicationId), cv);
+      if (cv.fileId) cvByFileId.set(String(cv.fileId), cv);
+    }
+
+    const applications = rawApplications.map((app: any) => {
+      const matchedCv =
+        cvByAppId.get(String(app._id)) || (app.cvFileId ? cvByFileId.get(String(app.cvFileId)) : null);
+      const cvUrlStr = typeof app.cvUrl === 'string' ? app.cvUrl.trim() : '';
+      const hasExternalOrUploadUrl =
+        cvUrlStr.startsWith('http://') ||
+        cvUrlStr.startsWith('https://') ||
+        cvUrlStr.startsWith('/uploads/') ||
+        cvUrlStr.startsWith('/api/');
+
+      return {
+        ...app,
+        cvFileName: app.cvFileName || matchedCv?.originalName || undefined,
+        cvSize: app.cvSize || matchedCv?.size || undefined,
+        hasCvFile: Boolean(matchedCv || hasExternalOrUploadUrl),
+      };
+    });
 
     // Aggregated stats
     const allTotal = await col.countDocuments();
@@ -173,6 +215,7 @@ export async function DELETE(request: Request) {
     }
 
     const result = await db.collection('careerapplications').deleteOne({ _id: queryId });
+    await CareerCvFile.deleteMany({ applicationId: String(id) });
 
     return NextResponse.json({
       success: true,
