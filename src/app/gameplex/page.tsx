@@ -306,7 +306,7 @@ export default function GameplexHomePage() {
                         <p className="font-bold text-white font-sora mt-0.5">{fmt.area}</p>
                       </div>
                       <div>
-                        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Investment</span>
+                        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Investment Start From</span>
                         <p className="font-bold text-white font-sora mt-0.5">{fmt.investment}</p>
                       </div>
                     </div>
