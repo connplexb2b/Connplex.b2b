@@ -5,7 +5,7 @@ import type { Metadata } from 'next';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import ArticleConnectActions from './ArticleConnectActions';
-import { getActiveNewsArticles, getNewsArticleBySlug } from '@/lib/news-server';
+import { getNewsArticleBySlug, getRelatedNewsArticles } from '@/lib/news-server';
 import { cleanArticleBody, stripHtmlToText } from '@/lib/news-utils';
 import '../news.css';
 
@@ -72,10 +72,7 @@ export default async function NewsArticlePage({
     notFound();
   }
 
-  const allArticles = await getActiveNewsArticles();
-  const relatedArticles = allArticles
-    .filter((item) => item.slug !== article.slug)
-    .slice(0, 4);
+  const relatedArticles = await getRelatedNewsArticles(article.slug, 4);
 
   return (
     <>
@@ -83,7 +80,7 @@ export default async function NewsArticlePage({
       <div className="news-page-wrapper article-detail-page">
         <main className="article-detail-main">
           <div className="article-breadcrumb-bar">
-            <Link href="/news" className="article-back-link">
+            <Link href="/news" prefetch={false} className="article-back-link">
               <span aria-hidden="true">←</span> BACK TO ALL NEWS
             </Link>
           </div>
@@ -121,7 +118,7 @@ export default async function NewsArticlePage({
                   <h2 className="section-title" id="more-news-title">MORE FROM CONNPLEX</h2>
                   <span className="gold-line" aria-hidden="true"></span>
                 </div>
-                <Link href="/news" className="btn-outline-news">
+                <Link href="/news" prefetch={false} className="btn-outline-news">
                   VIEW ALL NEWS <span className="arrow">→</span>
                 </Link>
               </div>
@@ -131,6 +128,7 @@ export default async function NewsArticlePage({
                   <Link
                     key={item.slug}
                     href={`/news/${item.slug}`}
+                    prefetch={false}
                     className="news-card"
                     aria-label={`Read more about ${item.title}`}
                   >

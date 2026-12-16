@@ -146,6 +146,7 @@ const NewsPage = () => {
                   <Link
                     key={article.slug}
                     href={`/news/${article.slug}`}
+                    prefetch={false}
                     className="news-card"
                     data-news-id={article.slug}
                     aria-label={`Read more about ${article.title}`}

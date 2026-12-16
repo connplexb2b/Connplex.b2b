@@ -1,6 +1,6 @@
 import { MetadataRoute } from 'next';
 import { readInvestors } from '@/lib/admin-investors';
-import { getActiveNewsArticles } from '@/lib/news-server';
+import { getActiveNewsSlugsForSitemap } from '@/lib/news-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,7 +70,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   let newsEntries: MetadataRoute.Sitemap = [];
   try {
-    const articles = await getActiveNewsArticles();
+    const articles = await getActiveNewsSlugsForSitemap();
     newsEntries = articles
       .filter((article) => article.slug)
       .map((article) => ({

@@ -2,25 +2,25 @@ import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import NewsArticle from '@/models/NewsArticle';
 import { isAdminAuthenticated, unauthorizedResponse } from '@/lib/admin-auth';
-import { cleanArticleBody, DEFAULT_NEWS, slugifyNewsTitle } from '@/lib/news-utils';
+import { cleanArticleBody, slugifyNewsTitle } from '@/lib/news-utils';
+import { ensureNewsSeeded, getNewsListItems } from '@/lib/news-server';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    await connectToDatabase();
-
-    // Auto-seed if empty
-    const count = await NewsArticle.countDocuments();
-    if (count === 0) {
-      await NewsArticle.insertMany(DEFAULT_NEWS);
-    }
-
     const { searchParams } = new URL(request.url);
     const getAll = searchParams.get('all') === 'true';
 
-    const filter = getAll ? {} : { isActive: true };
-    const articles = await NewsArticle.find(filter).sort({ order: 1, createdAt: -1 }).lean();
+    if (!getAll) {
+      const items = await getNewsListItems();
+      return NextResponse.json(items);
+    }
+
+    await connectToDatabase();
+    await ensureNewsSeeded();
+
+    const articles = await NewsArticle.find({}).sort({ order: 1, createdAt: -1 }).lean();
     const sanitizedArticles = articles.map((article: any) => ({
       ...article,
       body: cleanArticleBody(article.body),
