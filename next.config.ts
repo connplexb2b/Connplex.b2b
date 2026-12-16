@@ -22,7 +22,8 @@ const nextConfig: NextConfig = {
     '*': [
       './backend/**/*',
       './scratch/**/*',
-      './public/uploads/**/*',
+      './mobile-app/**/*',
+      './public/**/*',
     ],
   },
   async redirects() {

@@ -99,10 +99,14 @@ export async function GET(
 
     // 3. Fallback if cvUrl points to a local file in public/uploads
     if (cvUrl.startsWith('/uploads/')) {
-      const relativeSegments = cvUrl.replace(/^\/+/, '').split('/').map(decodeURIComponent);
-      const safePath = path.resolve(process.cwd(), 'public', ...relativeSegments);
       const publicUploadsRoot = path.resolve(process.cwd(), 'public', 'uploads');
-      if (safePath.startsWith(publicUploadsRoot)) {
+      const relativeSegments = cvUrl
+        .replace(/^\/+uploads\/+/i, '')
+        .split('/')
+        .filter(Boolean)
+        .map(decodeURIComponent);
+      const safePath = path.resolve(publicUploadsRoot, ...relativeSegments);
+      if (safePath.startsWith(publicUploadsRoot + path.sep)) {
         try {
           const fileBuffer = await fs.readFile(safePath);
           const safeName = sanitizeDownloadFilename(path.basename(safePath));
