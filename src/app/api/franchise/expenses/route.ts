@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import FranchiseExpense from '@/models/FranchiseExpense';
+import { maybeRequireConnCloudAuth } from '@/lib/conncloudAuth';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -21,8 +22,15 @@ export async function GET(req: NextRequest) {
     const fromDate = searchParams.get('fromDate');
     const toDate = searchParams.get('toDate');
 
+    const authCheck = await maybeRequireConnCloudAuth(req, 'finance', 'read', cinemaId);
+    if (!authCheck.ok) return authCheck.response;
+
     const query: Record<string, any> = {};
-    if (cinemaId && cinemaId !== 'all') {
+    if (authCheck.enforced) {
+      if (!authCheck.scope.isAll) {
+        query.cinemaId = { $in: authCheck.scope.cinemaAliases };
+      }
+    } else if (cinemaId && cinemaId !== 'all') {
       // Map 'c5' or 'Ahilyanagar' or 'CN01'
       query.cinemaId = { $in: [cinemaId, 'c5', 'CN01', 'Ahilyanagar'] };
     }
@@ -84,6 +92,11 @@ export async function POST(req: NextRequest) {
       createdBy = 'Franchise Manager',
     } = body;
 
+    const authCheck = await maybeRequireConnCloudAuth(req, 'finance', 'write', cinemaId);
+    if (!authCheck.ok) return authCheck.response;
+    const effectiveCinemaId =
+      authCheck.enforced && !authCheck.scope.isAll ? authCheck.scope.canonicalCinemaId : cinemaId;
+
     if (!vendor || !amount || !category) {
       return NextResponse.json(
         { success: false, error: 'Vendor, amount, and category are required' },
@@ -99,7 +112,7 @@ export async function POST(req: NextRequest) {
     const expenseId = `EXP-${String(10000 + expenseCount + 1)}`;
 
     const newExpense = await FranchiseExpense.create({
-      cinemaId,
+      cinemaId: effectiveCinemaId,
       expenseId,
       title: title || `${category} - ${vendor}`,
       category,
@@ -143,6 +156,16 @@ export async function PUT(req: NextRequest) {
         { status: 400, headers: corsHeaders }
       );
     }
+
+    const existingForAuth = await FranchiseExpense.findOne({ expenseId }).lean();
+    if (!existingForAuth) {
+      return NextResponse.json(
+        { success: false, error: 'Expense not found' },
+        { status: 404, headers: corsHeaders }
+      );
+    }
+    const authCheck = await maybeRequireConnCloudAuth(req, 'finance', 'write', existingForAuth.cinemaId);
+    if (!authCheck.ok) return authCheck.response;
 
     const updateData: Record<string, any> = {
       status,

@@ -198,7 +198,7 @@ export default function ConnCloudPage() {
       if (data.success && data.user) {
         setIsAuthenticated(true);
         setCurrentUser(data.user);
-        storeFranchiseeSession(data.user);
+        storeFranchiseeSession(data.user, data.token);
         if (data.user.cinemaId && data.user.cinemaId !== 'all') {
           setSelectedCinema(data.user.cinemaId);
           localStorage.setItem('cc_selected_cinema', data.user.cinemaId);
@@ -226,7 +226,10 @@ export default function ConnCloudPage() {
   };
 
   // Sign-out
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/conncloud/auth/me', { method: 'DELETE', credentials: 'include' });
+    } catch {}
     setIsAuthenticated(false);
     setCurrentUser(null);
     clearFranchiseeSession();
@@ -406,7 +409,7 @@ export default function ConnCloudPage() {
       return <SettingsView selectedCinemaId={selectedCinema} initialSubTab={getSubRoute('settings')} />;
     }
     if (currentPath.startsWith('/conncloud/notifications')) {
-      return <NotificationsView onNavigate={(r) => handleNavClick(r)} triggerNotification={triggerNotification} />;
+      return <NotificationsView selectedCinemaId={selectedCinema} onNavigate={(r) => handleNavClick(r)} triggerNotification={triggerNotification} />;
     }
 
     // Default Fallback

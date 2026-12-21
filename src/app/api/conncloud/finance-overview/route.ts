@@ -4,6 +4,7 @@ import FranchiseExpense from '@/models/FranchiseExpense';
 import { queryVistaDCEngine, parseDiffgramTables, buildWorkstationLikeClause } from '@/lib/vistaDCEngine';
 import { resolveFranchiseContext } from '@/lib/franchiseResolver';
 import { fetchVistaAsmxRevenue } from '@/lib/vistaCentralAsmx';
+import { isValidCinemaId, isValidIsoDate, maybeRequireConnCloudAuth } from '@/lib/conncloudAuth';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -22,6 +23,22 @@ export async function GET(req: NextRequest) {
     const cinemaId = searchParams.get('franchiseCode') || searchParams.get('cinemaId') || 'c5';
     const fromDate = searchParams.get('fromDate') || '2026-11-01';
     const toDate = searchParams.get('toDate') || '2026-11-18';
+
+    if (!isValidIsoDate(fromDate) || !isValidIsoDate(toDate)) {
+      return NextResponse.json(
+        { success: false, error: 'fromDate and toDate must be YYYY-MM-DD' },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+    if (!isValidCinemaId(cinemaId)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid cinemaId format' },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    const authCheck = await maybeRequireConnCloudAuth(req, 'finance', 'read', cinemaId);
+    if (!authCheck.ok) return authCheck.response;
 
     const franchise = await resolveFranchiseContext(cinemaId);
 
@@ -131,7 +148,7 @@ export async function GET(req: NextRequest) {
       glassItemIds: franchise.vistaConfig.glassItemIds || ['1'],
     };
     const wsClause = buildWorkstationLikeClause(vistaCfg.workstationPrefixes, 'i.Workstation_strCode');
-    const glassItemId = (vistaCfg.glassItemIds && vistaCfg.glassItemIds[0]) || '1';
+    const glassItemId = String((vistaCfg.glassItemIds && vistaCfg.glassItemIds[0]) || '1').replace(/[^a-zA-Z0-9_-]/g, '') || '1';
 
     // 1. Fetch live Box Office & Session data from Vista POS
     const sessionSql = `

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { FranchiseDashboardService } from '@/services/FranchiseDashboardService';
 import { resolveDashboardAuth } from '@/lib/dashboardAuth';
+import { maybeRequireConnCloudAuth } from '@/lib/conncloudAuth';
 import { handleOptions, jsonResponse } from '../cors';
 
 export async function OPTIONS() {
@@ -9,12 +10,28 @@ export async function OPTIONS() {
 
 export async function GET(req: NextRequest) {
   try {
+    const { searchParams } = new URL(req.url);
+    const requestedCinema = searchParams.get('franchiseCode') || searchParams.get('cinemaId');
+    const authCheck = await maybeRequireConnCloudAuth(req, 'movies', 'read', requestedCinema);
+    if (!authCheck.ok) return authCheck.response;
+
     const auth = resolveDashboardAuth(req);
-    const data = await FranchiseDashboardService.getMovieWise(auth.effectiveFranchiseCode);
+    const scopedCode = authCheck.enforced
+      ? authCheck.scope.isAll
+        ? null
+        : authCheck.scope.canonicalCinemaId
+      : auth.effectiveFranchiseCode;
+    const role = authCheck.enforced
+      ? authCheck.user.isCorporate
+        ? 'CORPORATE_ADMIN'
+        : 'FRANCHISE_OWNER'
+      : auth.role;
+
+    const data = await FranchiseDashboardService.getMovieWise(scopedCode);
     return jsonResponse({
       status: 200,
-      userRole: auth.role,
-      scopedFranchise: auth.effectiveFranchiseCode,
+      userRole: role,
+      scopedFranchise: scopedCode,
       data,
     });
   } catch (err: any) {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { queryVistaDCEngine, parseDiffgramTables } from '@/lib/vistaDCEngine';
 import { resolveFranchiseContext } from '@/lib/franchiseResolver';
 import { fetchVistaAsmxLiveSessionMetrics } from '@/lib/vistaCentralAsmx';
+import { isValidCinemaId, isValidIsoDate, maybeRequireConnCloudAuth } from '@/lib/conncloudAuth';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -20,6 +21,22 @@ export async function GET(req: NextRequest) {
     const cinemaId = searchParams.get('franchiseCode') || searchParams.get('cinemaId') || 'c5';
     const fromDate = searchParams.get('fromDate') || '2026-11-01';
     const toDate = searchParams.get('toDate') || todayStr;
+
+    if (!isValidIsoDate(fromDate) || !isValidIsoDate(toDate)) {
+      return NextResponse.json(
+        { success: false, error: 'fromDate and toDate must be YYYY-MM-DD' },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+    if (!isValidCinemaId(cinemaId)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid cinemaId format' },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    const authCheck = await maybeRequireConnCloudAuth(req, 'movies', 'read', cinemaId);
+    if (!authCheck.ok) return authCheck.response;
 
     const franchise = await resolveFranchiseContext(cinemaId);
 

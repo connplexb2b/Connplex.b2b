@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 // @ts-ignore
 import { getDailySalesAndFnbReport } from '@/services/AhilyanagarRevenueService';
+import { isValidCinemaId, isValidIsoDate, maybeRequireConnCloudAuth } from '@/lib/conncloudAuth';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -17,6 +18,21 @@ export async function GET(req: NextRequest) {
   const CinemaID = searchParams.get('CinemaID') || searchParams.get('cinemaId') || 'Ahilyanagar';
   const targetDate = searchParams.get('date') || searchParams.get('Date') || new Date().toISOString().split('T')[0];
   const vistaBaseUrl = searchParams.get('vistaBaseUrl') || searchParams.get('serverUrl') || undefined;
+
+  if (!isValidIsoDate(targetDate)) {
+    return NextResponse.json(
+      { success: false, error: 'fromDate and toDate must be YYYY-MM-DD' },
+      { status: 400, headers: corsHeaders }
+    );
+  }
+  if (!isValidCinemaId(CinemaID)) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid cinemaId format' },
+      { status: 400, headers: corsHeaders }
+    );
+  }
+  const authCheck = await maybeRequireConnCloudAuth(req, 'dashboard', 'read', CinemaID);
+  if (!authCheck.ok) return authCheck.response;
 
   try {
     const result = await (getDailySalesAndFnbReport as any)({
@@ -39,6 +55,21 @@ export async function POST(req: NextRequest) {
     const CinemaID = body.CinemaID || body.cinemaId || 'Ahilyanagar';
     const targetDate = body.date || body.Date || new Date().toISOString().split('T')[0];
     const vistaBaseUrl = body.vistaBaseUrl || body.serverUrl || undefined;
+
+    if (!isValidIsoDate(targetDate)) {
+      return NextResponse.json(
+        { success: false, error: 'fromDate and toDate must be YYYY-MM-DD' },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+    if (!isValidCinemaId(CinemaID)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid cinemaId format' },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+    const authCheck = await maybeRequireConnCloudAuth(req, 'dashboard', 'read', CinemaID);
+    if (!authCheck.ok) return authCheck.response;
 
     const result = await (getDailySalesAndFnbReport as any)({
       cinemaId: CinemaID,

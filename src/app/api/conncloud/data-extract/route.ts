@@ -5,6 +5,7 @@ import {
   getExtractionSpecByCategory, 
   extractAllCategoriesData 
 } from '@/lib/dataExtractionEngine';
+import { isValidCinemaId, maybeRequireConnCloudAuth } from '@/lib/conncloudAuth';
 
 export async function GET(req: NextRequest) {
   try {
@@ -13,6 +14,16 @@ export async function GET(req: NextRequest) {
     const cinemaId = searchParams.get('cinemaId') || 'c5';
     const dateRange = searchParams.get('dateRange') || 'Month-to-Date';
     const includeData = searchParams.get('includeData') !== 'false';
+
+    if (!isValidCinemaId(cinemaId)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid cinemaId format' },
+        { status: 400 }
+      );
+    }
+
+    const authCheck = await maybeRequireConnCloudAuth(req, 'analytics', 'read', cinemaId);
+    if (!authCheck.ok) return authCheck.response;
 
     if (categoryParam) {
       const spec = getExtractionSpecByCategory(categoryParam);
@@ -77,6 +88,16 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const { category, cinemaId = 'c5', dateRange = 'Month-to-Date' } = body;
+
+    if (!isValidCinemaId(String(cinemaId))) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid cinemaId format' },
+        { status: 400 }
+      );
+    }
+
+    const authCheck = await maybeRequireConnCloudAuth(req, 'analytics', 'read', String(cinemaId));
+    if (!authCheck.ok) return authCheck.response;
 
     if (category) {
       const spec = getExtractionSpecByCategory(category);

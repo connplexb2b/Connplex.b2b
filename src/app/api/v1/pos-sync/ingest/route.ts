@@ -2,13 +2,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import { DailyFranchiseRevenue } from '@/models/DailyFranchiseRevenue';
 import { resolveFranchiseContext } from '@/lib/franchiseResolver';
+import { requirePosSyncSecret } from '@/lib/conncloudAuth';
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const syncAuth = requirePosSyncSecret(req, String(body.syncKey || ''));
+    if (!syncAuth.ok) {
+      return syncAuth.response;
+    }
+
     const cinemaId = String(body.cinemaId || body.CinemaID || body.franchiseCode || '').trim();
     const licenseCode = String(body.licenseCode || body.LicenseCode || '').trim();
-    const syncKey = req.headers.get('x-pos-sync-key') || String(body.syncKey || '').trim();
 
     if (!cinemaId && !licenseCode) {
       return NextResponse.json(
@@ -18,25 +23,6 @@ export async function POST(req: NextRequest) {
     }
 
     const franchise = await resolveFranchiseContext(cinemaId || licenseCode);
-
-    // Verify authorization: either POS_SYNC_SECRET matches, or licenseCode matches the cinema's registered license
-    const envSecret = process.env.POS_SYNC_SECRET;
-    const expectedLicense = franchise.vistaConfig?.licenseCode || franchise.provisionKey || '';
-    const secretOk = Boolean(envSecret && syncKey === envSecret);
-    const licenseOk = Boolean(licenseCode && expectedLicense && licenseCode === expectedLicense);
-
-    if (envSecret && !secretOk && !licenseOk) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized: invalid sync key or licenseCode' },
-        { status: 401 }
-      );
-    }
-    if (!envSecret && expectedLicense && licenseCode && !licenseOk) {
-      return NextResponse.json(
-        { success: false, error: 'licenseCode does not match registered cinema' },
-        { status: 401 }
-      );
-    }
 
     const records = Array.isArray(body.records)
       ? body.records

@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { ConnCloudStore, Staff } from '../../../lib/conncloudData';
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { ccFetch, dateRangeToQuery } from '../../../lib/conncloudClient';
 
 interface StaffViewProps {
   selectedCinemaId: string;
@@ -8,389 +10,324 @@ interface StaffViewProps {
   initialSubSection?: string;
 }
 
-export type StaffSubSection = 
-  | 'roster' 
-  | 'attendance' 
-  | 'shifts' 
-  | 'leaves' 
-  | 'performance' 
-  | 'training' 
-  | 'documents' 
-  | 'departments';
+export type StaffSubSection = 'directory' | 'attendance' | 'roster';
+
+interface EmployeeRow {
+  employeeId: string;
+  name: string;
+  designation: string;
+  phone?: string;
+  email?: string;
+  shiftTiming: string;
+  status: string;
+}
+
+interface AttendanceRow {
+  employeeId: string;
+  employeeName: string;
+  date: string;
+  inTime?: string;
+  outTime?: string;
+  status: string;
+  source: string;
+}
+
+interface RosterRow {
+  rosterId: string;
+  employeeId: string;
+  employeeName: string;
+  date: string;
+  shiftLabel: string;
+  shiftStart: string;
+  shiftEnd: string;
+  station: string;
+}
+
+interface StaffPayload {
+  summary: {
+    totalStaff: number;
+    activeStaff: number;
+    presentToday: number;
+    onLeave: number;
+    attendanceRatePercent: number;
+  };
+  employees: EmployeeRow[];
+  attendance: AttendanceRow[];
+  roster: RosterRow[];
+}
 
 export default function StaffView({
   selectedCinemaId,
   selectedDateRange,
   triggerNotification,
-  initialSubSection
+  initialSubSection,
 }: StaffViewProps) {
-  const resolveSubSection = (sec?: string): StaffSubSection => {
-    if (!sec) return 'roster';
-    const s = sec.toLowerCase();
+  const resolveTab = (sec?: string): StaffSubSection => {
+    const s = String(sec || '').toLowerCase();
     if (s.includes('attend')) return 'attendance';
-    if (s.includes('shift') || s.includes('sched')) return 'shifts';
-    if (s.includes('leave')) return 'leaves';
-    if (s.includes('perf') || s.includes('kpi') || s.includes('target')) return 'performance';
-    if (s.includes('train') || s.includes('cert')) return 'training';
-    if (s.includes('doc') || s.includes('file')) return 'documents';
-    if (s.includes('dept') || s.includes('depart')) return 'departments';
-    return 'roster';
+    if (s.includes('shift') || s.includes('roster')) return 'roster';
+    return 'directory';
   };
 
-  const [subSection, setSubSection] = useState<StaffSubSection>(() => resolveSubSection(initialSubSection));
+  const [tab, setTab] = useState<StaffSubSection>(() => resolveTab(initialSubSection));
+  const [data, setData] = useState<StaffPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  React.useEffect(() => {
-    if (initialSubSection) {
-      setSubSection(resolveSubSection(initialSubSection));
-    }
+  const [empForm, setEmpForm] = useState({
+    name: '',
+    designation: 'Box Office Cashier',
+    phone: '',
+    shiftTiming: '09:00 - 18:00',
+  });
+  const [rosterForm, setRosterForm] = useState({
+    employeeId: '',
+    date: new Date().toISOString().split('T')[0],
+    shiftLabel: 'Morning',
+    shiftStart: '09:00',
+    shiftEnd: '18:00',
+    station: 'Box Office',
+  });
+
+  useEffect(() => {
+    if (initialSubSection) setTab(resolveTab(initialSubSection));
   }, [initialSubSection]);
 
-  const isAhilyanagar = selectedCinemaId === 'c5';
-  const currentCinema = ConnCloudStore.getCinemas().find(c => c.cinemaId === selectedCinemaId);
-  const cinemaName = selectedCinemaId === 'all' ? 'All Cinemas' : (currentCinema?.name || 'Selected Cinema');
-
-  // Pull staff list filtered by cinema
-  const allStaff = ConnCloudStore.getStaff();
-  const staff = isAhilyanagar
-    ? allStaff.filter(s => Boolean(s?.employeeId?.includes('ah')) || Boolean(s?.name?.includes('Shinde')) || Boolean(s?.name?.includes('Kadam')) || Boolean(s?.name?.includes('Deshmukh')))
-    : (selectedCinemaId === 'all' ? allStaff : allStaff.filter(s => !s?.employeeId?.includes('ah')));
-
-  // Leaves management local state
-  const [leaves, setLeaves] = useState(() => isAhilyanagar ? [
-    { id: 'lv_ah1', employee: 'Ramesh Kadam', type: 'Privilege Leave', duration: '2026-09-12 to 2026-09-14', reason: 'Annual family festival visit', status: 'Approved' },
-    { id: 'lv_ah2', employee: 'Snehal Deshmukh', type: 'Sick Leave', duration: '2026-08-28 to 2026-08-29', reason: 'Viral fever rest', status: 'Approved' },
-    { id: 'lv_ah3', employee: 'Vikram Shinde', type: 'Casual Leave', duration: '2026-09-05 to 2026-09-06', reason: 'Corporate franchise owners summit', status: 'Approved' }
-  ] : [
-    { id: 'lv_1', employee: 'Nisha Singh', type: 'Sick Leave', duration: '2026-08-30 to 2026-09-02', reason: 'High fever recovery', status: 'Pending' },
-    { id: 'lv_2', employee: 'Deepak Patel', type: 'Privilege Leave', duration: '2026-08-25 to 2026-08-27', reason: 'Family wedding regional visit', status: 'Approved' }
-  ]);
-
-  const handleLeaveDecision = (id: string, approve: boolean) => {
-    setLeaves(prev => prev.map(l => {
-      if (l.id === id) {
-        const nextStatus = approve ? 'Approved' : 'Rejected';
-        triggerNotification(`Leave application for ${l.employee} has been ${nextStatus}.`);
-        return { ...l, status: nextStatus };
+  const loadStaff = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await ccFetch(
+        `/api/conncloud/staff?cinemaId=${encodeURIComponent(selectedCinemaId)}&${dateRangeToQuery(selectedDateRange)}`
+      );
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setError(json.error || 'Failed to load staff data.');
+      } else {
+        setData(json);
       }
-      return l;
-    }));
+    } catch (err: any) {
+      setError(err?.message || 'Unable to connect to staff API.');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedCinemaId, selectedDateRange]);
+
+  useEffect(() => {
+    loadStaff();
+  }, [loadStaff]);
+
+  const handleAddEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await ccFetch('/api/conncloud/staff', {
+      method: 'POST',
+      body: JSON.stringify({
+        cinemaId: selectedCinemaId === 'all' ? 'FR-CL16' : selectedCinemaId,
+        action: 'create_employee',
+        ...empForm,
+      }),
+    });
+    const json = await res.json();
+    if (res.ok && json.success) {
+      triggerNotification(`Added ${json.employee.name} (${json.employee.employeeId}).`);
+      setEmpForm({ ...empForm, name: '', phone: '' });
+      loadStaff();
+    } else {
+      triggerNotification(json.error || 'Failed to add employee.');
+    }
   };
 
-  const subSectionsList: { id: StaffSubSection; label: string; icon: string }[] = [
-    { id: 'roster', label: 'Employees Directory', icon: 'fa-users' },
-    { id: 'attendance', label: 'Attendance Sheet', icon: 'fa-clipboard-user' },
-    { id: 'shifts', label: 'Shifts & Scheduling', icon: 'fa-calendar-week' },
-    { id: 'leaves', label: 'Leave Management', icon: 'fa-plane-departure' },
-    { id: 'performance', label: 'Staff Performance', icon: 'fa-chart-simple' },
-    { id: 'training', label: 'Training & SOPs', icon: 'fa-graduation-cap' },
-    { id: 'documents', label: 'Employee Documents', icon: 'fa-folder-closed' },
-    { id: 'departments', label: 'Departments', icon: 'fa-sitemap' }
-  ];
+  const handleMarkAttendance = async (employeeId: string, employeeName: string, status: string) => {
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const res = await ccFetch('/api/conncloud/staff', {
+      method: 'POST',
+      body: JSON.stringify({
+        cinemaId: selectedCinemaId === 'all' ? 'FR-CL16' : selectedCinemaId,
+        action: 'mark_attendance',
+        employeeId,
+        employeeName,
+        status,
+        inTime: status === 'Present' || status === 'Late' ? nowTime : '',
+      }),
+    });
+    if (res.ok) {
+      triggerNotification(`Marked ${employeeName} as ${status}.`);
+      loadStaff();
+    }
+  };
+
+  const handleAssignRoster = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rosterForm.employeeId) return;
+    const res = await ccFetch('/api/conncloud/staff', {
+      method: 'POST',
+      body: JSON.stringify({
+        cinemaId: selectedCinemaId === 'all' ? 'FR-CL16' : selectedCinemaId,
+        action: 'assign_roster',
+        ...rosterForm,
+      }),
+    });
+    if (res.ok) {
+      triggerNotification('Shift assigned to roster.');
+      loadStaff();
+    }
+  };
+
+  const s = data?.summary;
 
   return (
     <div className="space-y-6">
-      {/* Sub navigation tabs */}
-      <section className="flex flex-wrap gap-1 bg-[#111827] border border-white/5 p-2 rounded-xl">
-        {subSectionsList.map((sec) => (
+      <div className="flex flex-wrap gap-1 bg-[#111827] border border-white/5 p-2 rounded-xl">
+        {[
+          { id: 'directory' as const, label: 'Employees Directory', icon: 'fa-users' },
+          { id: 'attendance' as const, label: 'Attendance', icon: 'fa-clipboard-user' },
+          { id: 'roster' as const, label: 'Shift Roster', icon: 'fa-calendar-week' },
+        ].map((t) => (
           <button
-            key={sec.id}
-            onClick={() => setSubSection(sec.id)}
-            className={`px-3 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 transition-all ${
-              subSection === sec.id 
-                ? 'bg-blue-600 text-white shadow shadow-blue-600/10' 
-                : 'text-gray-400 hover:text-white hover:bg-white/5'
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`px-3 py-1.5 rounded text-xs font-semibold flex items-center gap-1.5 ${
+              tab === t.id ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white hover:bg-white/5'
             }`}
           >
-            <i className={`fa-solid ${sec.icon} text-[11px]`}></i>
-            <span>{sec.label}</span>
+            <i className={`fa-solid ${t.icon} text-[11px]`}></i>
+            <span>{t.label}</span>
           </button>
         ))}
-      </section>
+      </div>
 
-      {/* 1. EMPLOYEES ROSTER */}
-      {subSection === 'roster' && (
-        <div className="cc-card">
-          <div className="flex justify-between items-center mb-4">
-            <div>
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400">Franchise Staff Directory</h3>
-              <p className="text-xs text-gray-500 mt-0.5">Active cinema team roster for {cinemaName}</p>
+      {error && (
+        <div className="p-4 rounded border border-red-500/30 bg-red-500/10 text-xs text-red-300">
+          {error}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="cc-card"><div className="text-[11px] text-gray-400 uppercase">Total Staff</div><div className="text-xl font-bold text-white mt-1">{s?.totalStaff || 0}</div></div>
+        <div className="cc-card"><div className="text-[11px] text-gray-400 uppercase">Present Today</div><div className="text-xl font-bold text-emerald-400 mt-1">{s?.presentToday || 0}</div></div>
+        <div className="cc-card"><div className="text-[11px] text-gray-400 uppercase">On Leave</div><div className="text-xl font-bold text-amber-300 mt-1">{s?.onLeave || 0}</div></div>
+        <div className="cc-card"><div className="text-[11px] text-gray-400 uppercase">Attendance Rate</div><div className="text-xl font-bold text-blue-400 mt-1">{s?.attendanceRatePercent || 0}%</div></div>
+      </div>
+
+      {loading ? (
+        <div className="cc-card py-10 text-center text-xs text-gray-400"><i className="fa-solid fa-spinner fa-spin mr-2"></i>Loading staff...</div>
+      ) : tab === 'roster' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <form onSubmit={handleAssignRoster} className="cc-card space-y-3 h-fit">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400">Assign Shift</h3>
+            <select required value={rosterForm.employeeId} onChange={(e) => setRosterForm({ ...rosterForm, employeeId: e.target.value })} className="w-full px-3 py-2 rounded bg-black/30 border border-white/10 text-xs text-white">
+              <option value="">Select Employee...</option>
+              {(data?.employees || []).map((e) => <option key={e.employeeId} value={e.employeeId}>{e.name} ({e.designation})</option>)}
+            </select>
+            <input type="date" value={rosterForm.date} onChange={(e) => setRosterForm({ ...rosterForm, date: e.target.value })} className="w-full px-3 py-2 rounded bg-black/30 border border-white/10 text-xs text-white" />
+            <div className="grid grid-cols-2 gap-2">
+              <select value={rosterForm.shiftLabel} onChange={(e) => setRosterForm({ ...rosterForm, shiftLabel: e.target.value })} className="px-2 py-2 rounded bg-black/30 border border-white/10 text-xs text-white">
+                {['Morning', 'Afternoon', 'Evening', 'Night', 'Off'].map((sh) => <option key={sh} value={sh}>{sh}</option>)}
+              </select>
+              <input placeholder="Station" value={rosterForm.station} onChange={(e) => setRosterForm({ ...rosterForm, station: e.target.value })} className="px-2 py-2 rounded bg-black/30 border border-white/10 text-xs text-white" />
             </div>
-            <span className="text-xs text-gray-400">Total Staff: <strong className="text-white">{staff.length}</strong></span>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-white/10 text-gray-400 font-bold">
-                  <th className="pb-3">Employee ID</th>
-                  <th className="pb-3">Name</th>
-                  <th className="pb-3">Department</th>
-                  <th className="pb-3">Designation</th>
-                  <th className="pb-3">Joining Date</th>
-                  <th className="pb-3 text-center">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {staff.map((emp) => (
-                  <tr key={emp.employeeId} className="border-b border-white/5 hover:bg-white/5 transition-colors">
-                    <td className="py-3 font-semibold text-gray-300 font-mono">{emp.employeeId}</td>
-                    <td className="py-3 font-bold text-white">{emp.name}</td>
-                    <td className="py-3 text-gray-400">{emp.department}</td>
-                    <td className="py-3 text-gray-300 font-medium">{emp.designation}</td>
-                    <td className="py-3 text-gray-400 font-mono">{emp.joiningDate}</td>
-                    <td className="py-3 text-center">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        emp.status === 'Active' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'
-                      }`}>
-                        {emp.status}
-                      </span>
-                    </td>
-                  </tr>
+            <button type="submit" className="cc-btn cc-btn-primary w-full justify-center text-xs py-2">Add to Roster</button>
+          </form>
+          <div className="cc-card lg:col-span-2">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 mb-3">Scheduled Shifts</h3>
+            {!data?.roster.length ? (
+              <div className="py-8 text-center text-xs text-gray-500">No shifts scheduled yet.</div>
+            ) : (
+              <div className="space-y-2">
+                {data.roster.map((r) => (
+                  <div key={r.rosterId} className="p-3 rounded bg-black/20 border border-white/5 flex justify-between text-xs">
+                    <div>
+                      <span className="font-bold text-white">{r.employeeName}</span>
+                      <span className="text-gray-400 ml-2">{r.station}</span>
+                    </div>
+                    <span className="font-mono text-amber-300">{r.date} • {r.shiftLabel} ({r.shiftStart}-{r.shiftEnd})</span>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* 2. ATTENDANCE */}
-      {subSection === 'attendance' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="cc-card">
-              <span className="text-[10px] text-gray-400 uppercase tracking-widest font-bold block mb-1">On-Duty Present</span>
-              <div className="text-3xl font-extrabold text-emerald-400">{staff.filter(s => s.status === 'Active').length}</div>
-              <div className="text-xs text-gray-400 mt-2">100% scheduled shifts covered</div>
-            </div>
-            <div className="cc-card">
-              <span className="text-[10px] text-gray-400 uppercase tracking-widest font-bold block mb-1">On Leave</span>
-              <div className="text-3xl font-extrabold text-amber-400">{staff.filter(s => s.status !== 'Active').length}</div>
-              <div className="text-xs text-gray-400 mt-2">Authorized casual / medical leave</div>
-            </div>
-            <div className="cc-card">
-              <span className="text-[10px] text-gray-400 uppercase tracking-widest font-bold block mb-1">Biometric Ingest</span>
-              <div className="text-3xl font-extrabold text-blue-400">Synchronized</div>
-              <div className="text-xs text-gray-400 mt-2">Real-time turnstile clock-in</div>
-            </div>
-          </div>
-
-          <div className="cc-card">
-            <div className="flex justify-between items-center mb-6">
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400">Daily Attendance Log</h3>
-              <span className="text-xs text-gray-400">Date: Today ({new Date().toLocaleDateString('en-IN')})</span>
-            </div>
-
-            <div className="space-y-3.5">
-              {staff.map((emp) => (
-                <div key={emp.employeeId} className="p-3 bg-black/25 border border-white/5 rounded flex justify-between items-center text-xs">
-                  <div>
-                    <span className="font-bold text-white block">{emp.name}</span>
-                    <span className="text-[10px] text-gray-400 mt-0.5">{emp.designation} • {emp.department}</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-gray-400 text-[11px]">Clock In: 08:45 AM</span>
-                    <span className={`px-2.5 py-1 rounded text-[10px] font-bold ${
-                      emp.status === 'Active' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/10 text-amber-400'
-                    }`}>
-                      {emp.status === 'Active' ? 'Present' : 'Excused / On Leave'}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 3. SHIFTS */}
-      {subSection === 'shifts' && (
-        <div className="cc-card">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 mb-6">Shift Scheduling Grid</h3>
-          
-          <div className="overflow-x-auto">
-            <div className="min-w-[600px] space-y-3 text-xs">
-              <div className="grid grid-cols-8 gap-2 text-center text-gray-400 font-bold border-b border-white/10 pb-3">
-                <div className="text-left">Employee</div>
-                <div>Mon</div>
-                <div>Tue</div>
-                <div>Wed</div>
-                <div>Thu</div>
-                <div>Fri</div>
-                <div>Sat</div>
-                <div>Sun</div>
               </div>
-              {staff.map((emp) => (
-                <div key={emp.employeeId} className="grid grid-cols-8 gap-2 items-center border-b border-white/5 pb-2">
-                  <div className="text-left font-semibold text-white">{emp.name}</div>
-                  {['09:00 - 17:00', '09:00 - 17:00', '13:00 - 21:00', '13:00 - 21:00', '17:00 - 01:00', 'OFF', 'OFF'].map((shift, sIdx) => {
-                    const isOff = shift === 'OFF';
-                    return (
-                      <div 
-                        key={sIdx}
-                        className={`p-2 rounded text-center text-[10px] font-medium border ${
-                          isOff ? 'bg-black/10 border-white/5 text-gray-500' : 'bg-blue-600/10 border-blue-500/20 text-blue-300'
-                        }`}
-                      >
-                        {shift}
-                      </div>
-                    );
-                  })}
-                  <div className="p-2 rounded text-center text-[10px] bg-blue-600/10 border border-blue-500/20 text-blue-300">17:00 - 01:00</div>
-                </div>
-              ))}
+            )}
+          </div>
+        </div>
+      ) : tab === 'attendance' ? (
+        <div className="cc-card space-y-4">
+          <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400">Daily Attendance Log</h3>
+          {!data?.attendance.length ? (
+            <div className="py-8 text-center text-xs text-gray-500">No attendance punches yet. Mark attendance from the Directory tab or connect your biometric webhook to <code className="text-amber-300">/api/conncloud/staff/attendance/webhook</code>.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="text-gray-500 border-b border-white/5">
+                    <th className="py-2 pr-3">Employee</th>
+                    <th className="py-2 pr-3">Date</th>
+                    <th className="py-2 pr-3">In</th>
+                    <th className="py-2 pr-3">Source</th>
+                    <th className="py-2 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.attendance.map((a, idx) => (
+                    <tr key={`${a.employeeId}-${a.date}-${idx}`} className="border-b border-white/5 text-gray-200">
+                      <td className="py-2 pr-3 font-semibold text-white">{a.employeeName}</td>
+                      <td className="py-2 pr-3 font-mono">{a.date}</td>
+                      <td className="py-2 pr-3 font-mono">{a.inTime || '—'}</td>
+                      <td className="py-2 pr-3">{a.source}</td>
+                      <td className="py-2 text-right font-bold text-emerald-400">{a.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
+          )}
         </div>
-      )}
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <form onSubmit={handleAddEmployee} className="cc-card space-y-3 h-fit">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400">Add Employee</h3>
+            <input required placeholder="Full Name" value={empForm.name} onChange={(e) => setEmpForm({ ...empForm, name: e.target.value })} className="w-full px-3 py-2 rounded bg-black/30 border border-white/10 text-xs text-white" />
+            <select value={empForm.designation} onChange={(e) => setEmpForm({ ...empForm, designation: e.target.value })} className="w-full px-3 py-2 rounded bg-black/30 border border-white/10 text-xs text-white">
+              {['Cinema Manager', 'Projectionist', 'Box Office Cashier', 'F&B Attendant', 'Usher / Housekeeping', 'Security', 'Technician', 'Other'].map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+            <input placeholder="Phone" value={empForm.phone} onChange={(e) => setEmpForm({ ...empForm, phone: e.target.value })} className="w-full px-3 py-2 rounded bg-black/30 border border-white/10 text-xs text-white" />
+            <input placeholder="Shift Timing (e.g. 09:00 - 18:00)" value={empForm.shiftTiming} onChange={(e) => setEmpForm({ ...empForm, shiftTiming: e.target.value })} className="w-full px-3 py-2 rounded bg-black/30 border border-white/10 text-xs text-white" />
+            <button type="submit" className="cc-btn cc-btn-primary w-full justify-center text-xs py-2">Add Staff Member</button>
+          </form>
 
-      {/* 4. LEAVES */}
-      {subSection === 'leaves' && (
-        <div className="cc-card">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 mb-4">Leave Management &amp; Approvals</h3>
-          <div className="space-y-4">
-            {leaves.map((l) => (
-              <div key={l.id} className="p-4 rounded bg-black/20 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-white text-sm">{l.employee}</span>
-                    <span className="text-[10px] text-gray-400 font-semibold bg-white/5 px-2 py-0.5 rounded">{l.type}</span>
-                  </div>
-                  <p className="text-gray-400 mt-1.5">Reason: {l.reason}</p>
-                  <span className="text-[10px] text-gray-500 block mt-1">Duration: {l.duration}</span>
-                </div>
-                
-                <div className="flex items-center gap-4 self-end sm:self-auto">
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                    l.status === 'Approved' ? 'bg-emerald-500/10 text-emerald-400' : (l.status === 'Pending' ? 'bg-amber-500/10 text-amber-400' : 'bg-red-500/10 text-red-400')
-                  }`}>
-                    {l.status}
-                  </span>
-
-                  {l.status === 'Pending' && (
-                    <div className="flex gap-1.5">
-                      <button 
-                        onClick={() => handleLeaveDecision(l.id, true)}
-                        className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-colors"
-                      >
-                        Approve
-                      </button>
-                      <button 
-                        onClick={() => handleLeaveDecision(l.id, false)}
-                        className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-[10px] font-bold transition-colors"
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  )}
-                </div>
+          <div className="cc-card lg:col-span-2">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 mb-3">Team Roster</h3>
+            {!data?.employees.length ? (
+              <div className="py-10 text-center text-xs text-gray-500">No employees added yet.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="text-gray-500 border-b border-white/5">
+                      <th className="py-2 pr-3">Name</th>
+                      <th className="py-2 pr-3">Role</th>
+                      <th className="py-2 pr-3">Shift</th>
+                      <th className="py-2 text-right">Mark Today</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.employees.map((e) => (
+                      <tr key={e.employeeId} className="border-b border-white/5 text-gray-200">
+                        <td className="py-2 pr-3 font-semibold text-white">
+                          {e.name}
+                          <span className="block text-[10px] font-mono text-gray-500">{e.employeeId}</span>
+                        </td>
+                        <td className="py-2 pr-3">{e.designation}</td>
+                        <td className="py-2 pr-3">{e.shiftTiming}</td>
+                        <td className="py-2 text-right space-x-1">
+                          <button onClick={() => handleMarkAttendance(e.employeeId, e.name, 'Present')} className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30">P</button>
+                          <button onClick={() => handleMarkAttendance(e.employeeId, e.name, 'Late')} className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 hover:bg-amber-500/30">L</button>
+                          <button onClick={() => handleMarkAttendance(e.employeeId, e.name, 'Absent')} className="px-2 py-0.5 rounded bg-red-500/20 text-red-300 hover:bg-red-500/30">A</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            ))}
+            )}
           </div>
-        </div>
-      )}
-
-      {/* 5. PERFORMANCE */}
-      {subSection === 'performance' && (
-        <div className="cc-card">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 mb-4">Staff Key Performance Indicators (KPIs)</h3>
-          <div className="space-y-3">
-            {staff.map((emp, idx) => {
-              const rating = [4.9, 4.8, 4.7, 4.8, 4.9][idx % 5];
-              const target = [102, 98, 105, 96, 100][idx % 5];
-              return (
-                <div key={emp.employeeId} className="p-3 bg-black/20 rounded border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                  <div>
-                    <strong className="text-white text-sm block">{emp.name}</strong>
-                    <span className="text-gray-400 text-[11px]">{emp.designation} • {emp.department}</span>
-                  </div>
-                  <div className="flex items-center gap-6">
-                    <div>
-                      <span className="text-[10px] text-gray-500 block">Performance Score</span>
-                      <strong className="text-sm text-[#f5b041]">{rating} ★</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-gray-500 block">Target Achieved</span>
-                      <strong className="text-sm text-emerald-400">{target}%</strong>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* 6. TRAINING */}
-      {subSection === 'training' && (
-        <div className="cc-card">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 mb-4">Cinema Operations Training &amp; Certifications</h3>
-          <div className="space-y-3">
-            {[
-              { module: 'Connplex Hospitality & Luxury Recliner Service Etiquette', dept: 'All Staff', duration: '4 Hours', status: 'Mandatory • 100% Certified' },
-              { module: 'Barco 4K Laser Projector Safety & Optical Cleaning SOP', dept: 'Projection', duration: '6 Hours', status: 'Certified (Vikram Shinde)' },
-              { module: 'FSSAI Food Safety, Popcorn Kettle Hygiene & Cold Chain', dept: 'Concessions', duration: '3 Hours', status: 'Certified (Snehal Deshmukh)' },
-              { module: 'Emergency Auditorium Fire Evacuation & Crowd Protocol', dept: 'Operations & Security', duration: '2 Hours', status: 'Drill Completed' }
-            ].map(mod => (
-              <div key={mod.module} className="p-3 bg-black/20 rounded border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div>
-                  <h4 className="font-semibold text-white">{mod.module}</h4>
-                  <span className="text-gray-400 text-[11px]">Department: {mod.dept} • Duration: {mod.duration}</span>
-                </div>
-                <span className="px-2.5 py-1 rounded font-bold text-blue-400 bg-blue-500/10 border border-blue-500/20 text-xs self-start sm:self-auto">
-                  {mod.status}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 7. DOCUMENTS */}
-      {subSection === 'documents' && (
-        <div className="cc-card">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-400 mb-4">Employee Statutory &amp; Onboarding Documents</h3>
-          <div className="space-y-3">
-            {staff.map(emp => (
-              <div key={emp.employeeId} className="p-3 bg-black/20 rounded border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div>
-                  <strong className="text-white text-sm block">{emp.name}</strong>
-                  <span className="text-gray-400 text-[11px]">Aadhaar Verified • Police Verification Clear • Employment Agreement Signed</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    Compliant
-                  </span>
-                  <button 
-                    onClick={() => triggerNotification(`Downloading dossier for ${emp.name}...`)}
-                    className="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-gray-300 text-xs"
-                  >
-                    View Dossier
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 8. DEPARTMENTS */}
-      {subSection === 'departments' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[
-            { name: 'Box Office & Ticketing', head: isAhilyanagar ? 'Ramesh Kadam' : 'Deepak Patel', count: 3, budget: '₹65,000/mo', desc: 'Front-desk bookings, cash collection, and customer inquiries' },
-            { name: 'Concessions & F&B', head: isAhilyanagar ? 'Snehal Deshmukh' : 'Priya Nair', count: 4, budget: '₹85,000/mo', desc: 'Food preparation, kitchen hygiene, popcorn kettles and counter service' },
-            { name: 'Projection & Technical Engineering', head: isAhilyanagar ? 'Vikram Shinde' : 'Aarav Sharma', count: 2, budget: '₹75,000/mo', desc: 'Laser projectors, Dolby Atmos, electricals, Daikin VRV HVAC' },
-            { name: 'Housekeeping & Cinema Sanitization', head: 'Central Supervisor', count: 3, budget: '₹45,000/mo', desc: 'Screen auditorium turnaround, luxury recliner cleaning and waste management' }
-          ].map(d => (
-            <div key={d.name} className="cc-card">
-              <h4 className="font-bold text-white text-sm">{d.name}</h4>
-              <p className="text-xs text-gray-400 mt-1">{d.desc}</p>
-              <div className="flex justify-between items-center text-[11px] text-gray-300 mt-4 pt-3 border-t border-white/5">
-                <span>Team Lead: <strong>{d.head}</strong></span>
-                <span className="text-blue-400 font-bold">{d.count} Staff Members</span>
-              </div>
-            </div>
-          ))}
         </div>
       )}
     </div>

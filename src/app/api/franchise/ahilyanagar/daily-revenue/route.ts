@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 // @ts-ignore
 import { getAhilyanagarDailyRevenue } from '@/services/AhilyanagarRevenueService';
+import { isValidCinemaId, isValidIsoDate, maybeRequireConnCloudAuth } from '@/lib/conncloudAuth';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -20,6 +21,9 @@ export async function GET(req: NextRequest) {
   const preset = searchParams.get('preset');
   const serverUrl = searchParams.get('serverUrl') || undefined;
 
+  const authCheck = await maybeRequireConnCloudAuth(req, 'dashboard', 'read', cinemaId);
+  if (!authCheck.ok) return authCheck.response;
+
   return handleRevenueRequest({ cinemaId, fromDate, toDate, preset, serverUrl });
 }
 
@@ -31,6 +35,9 @@ export async function POST(req: NextRequest) {
     const toDate = body.toDate || body.ToDate;
     const preset = body.preset;
     const serverUrl = body.serverUrl;
+
+    const authCheck = await maybeRequireConnCloudAuth(req, 'dashboard', 'read', cinemaId);
+    if (!authCheck.ok) return authCheck.response;
 
     return handleRevenueRequest({ cinemaId, fromDate, toDate, preset, serverUrl });
   } catch (error) {
@@ -48,6 +55,18 @@ async function handleRevenueRequest({ cinemaId, fromDate, toDate, preset, server
   preset?: string | null;
   serverUrl?: string;
 }) {
+  if ((fromDate && !isValidIsoDate(fromDate)) || (toDate && !isValidIsoDate(toDate))) {
+    return NextResponse.json(
+      { success: false, error: 'fromDate and toDate must be YYYY-MM-DD' },
+      { status: 400, headers: corsHeaders }
+    );
+  }
+  if (cinemaId && !isValidCinemaId(cinemaId)) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid cinemaId format' },
+      { status: 400, headers: corsHeaders }
+    );
+  }
   try {
     const result = await (getAhilyanagarDailyRevenue as any)({
       cinemaId,

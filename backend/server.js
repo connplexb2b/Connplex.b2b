@@ -1,15 +1,33 @@
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 import dotenv from "dotenv";
 import connectDB from "./config/db.js";
 import formRoutes from "./routes/formRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import ahilyanagarRoutes from "./routes/ahilyanagarRevenueRoutes.js";
 import franchiseDashboardRoutes from "./routes/franchiseDashboardRoutes.js";
+import adminAuthRoute from "./routes/admin-auth-route.js";
 
 dotenv.config();
 
 const app = express();
+
+// Security headers & global rate limiter (300 requests / 15 min / IP)
+// Admin auth route retains its own stricter adminAuthLimiter (10 / 15 min / IP).
+app.use(helmet());
+const globalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many requests from this IP. Please try again later.",
+  },
+});
+app.use(globalLimiter);
 
 // Request logging middleware
 app.use((req, res, next) => {
@@ -66,6 +84,7 @@ app.use("/api", userRoutes);
 app.use(ahilyanagarRoutes);
 app.use("/api", ahilyanagarRoutes);
 app.use("/api", franchiseDashboardRoutes);
+app.use("/api/admin", adminAuthRoute);
 
 // Global Error Handler Middleware
 app.use((err, req, res, next) => {
@@ -84,8 +103,12 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 5000;
 
-// Start server after initializing database
+// Start server after verifying required secrets and initializing database
 const startServer = async () => {
+  if (!process.env.ADMIN_JWT_SECRET || process.env.ADMIN_JWT_SECRET.trim().length === 0) {
+    console.error("FATAL: ADMIN_JWT_SECRET environment variable is required to start the server.");
+    process.exit(1);
+  }
   console.log("Initializing database connection...");
   await connectDB();
   

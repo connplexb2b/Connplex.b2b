@@ -7,6 +7,7 @@ import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { useStats } from "@/hooks/useStats";
 import CinematicHero from "@/components/CinematicHero";
+import FranchiseBannerCarousel from "@/components/FranchiseBannerCarousel";
 
 const getNumeric = (val: string): number => {
   const match = val.match(/[\d\.]+/);
@@ -342,6 +343,9 @@ export default function Home() {
           </div>
         </div>
       </CinematicHero>
+
+      {/* ── FRANCHISE PARTNER BANNER CAROUSEL ── */}
+      <FranchiseBannerCarousel />
 
       {/* ── SECTION 2: PREMIUM LOUNGERS SLIDESHOW ── */}
       <section className="relative min-h-[60vh] md:min-h-[70vh] flex items-end px-[4%] sm:px-[6%] py-12 md:py-20 overflow-hidden bg-bg-dark">

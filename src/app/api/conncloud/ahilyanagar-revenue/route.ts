@@ -4,6 +4,7 @@ import { resolveFranchiseContext } from '@/lib/franchiseResolver';
 import { fetchVistaAsmxLiveSessionMetrics } from '@/lib/vistaCentralAsmx';
 import { connectToDatabase } from '@/lib/db';
 import { DailyFranchiseRevenue } from '@/models/DailyFranchiseRevenue';
+import { isValidCinemaId, isValidIsoDate, maybeRequireConnCloudAuth } from '@/lib/conncloudAuth';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -21,6 +22,9 @@ export async function GET(req: NextRequest) {
   const FromDate = searchParams.get('FromDate') || '2026-11-01';
   const ToDate = searchParams.get('ToDate') || new Date().toISOString().split('T')[0];
 
+  const authCheck = await maybeRequireConnCloudAuth(req, 'dashboard', 'read', CinemaID);
+  if (!authCheck.ok) return authCheck.response;
+
   return handleRevenueRequest({ CinemaID, FromDate, ToDate });
 }
 
@@ -34,7 +38,12 @@ export async function POST(req: NextRequest) {
       FromDate = '2026-11-01', 
       ToDate = new Date().toISOString().split('T')[0] 
     } = body;
-    return handleRevenueRequest({ CinemaID: franchiseCode || cinemaId || CinemaID, FromDate, ToDate });
+    const resolvedId = franchiseCode || cinemaId || CinemaID;
+
+    const authCheck = await maybeRequireConnCloudAuth(req, 'dashboard', 'read', resolvedId);
+    if (!authCheck.ok) return authCheck.response;
+
+    return handleRevenueRequest({ CinemaID: resolvedId, FromDate, ToDate });
   } catch (error) {
     return NextResponse.json({
       Status: '0',
@@ -55,6 +64,19 @@ async function handleRevenueRequest({
 }) {
   const from = FromDate || '2026-11-01';
   const to = ToDate || new Date().toISOString().split('T')[0];
+
+  if (!isValidIsoDate(from) || !isValidIsoDate(to)) {
+    return NextResponse.json(
+      { success: false, error: 'fromDate and toDate must be YYYY-MM-DD' },
+      { status: 400, headers: corsHeaders }
+    );
+  }
+  if (CinemaID && !isValidCinemaId(CinemaID)) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid cinemaId format' },
+      { status: 400, headers: corsHeaders }
+    );
+  }
 
   try {
     const franchise = await resolveFranchiseContext(CinemaID);
@@ -236,7 +258,7 @@ async function handleRevenueRequest({
       glassItemIds: franchise.vistaConfig.glassItemIds || ['1'],
     };
     const wsClause = buildWorkstationLikeClause(vistaCfg.workstationPrefixes, 'i.Workstation_strCode');
-    const glassItemId = (vistaCfg.glassItemIds && vistaCfg.glassItemIds[0]) || '1';
+    const glassItemId = String((vistaCfg.glassItemIds && vistaCfg.glassItemIds[0]) || '1').replace(/[^a-zA-Z0-9_-]/g, '') || '1';
     // 1. Fetch exact admits & total capacity directly from Vista POS (tblSession)
     const sessionSql = `
       SELECT 

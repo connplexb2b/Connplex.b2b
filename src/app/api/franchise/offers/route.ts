@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import FranchiseOffer from '@/models/FranchiseOffer';
 import { resolveFranchiseContext } from '@/lib/franchiseResolver';
+import { maybeRequireConnCloudAuth } from '@/lib/conncloudAuth';
 
 export async function GET(req: NextRequest) {
   try {
@@ -9,8 +10,13 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const cinemaId = searchParams.get('cinemaId') || searchParams.get('franchiseCode') || 'all';
 
+    const authCheck = await maybeRequireConnCloudAuth(req, 'marketing', 'read', cinemaId);
+    if (!authCheck.ok) return authCheck.response;
+
     let query: Record<string, any> = {};
-    if (cinemaId !== 'all') {
+    if (authCheck.enforced && !authCheck.scope.isAll) {
+      query = { cinemaId: { $in: [...authCheck.scope.cinemaAliases, 'all'] } };
+    } else if (cinemaId !== 'all') {
       const franchise = await resolveFranchiseContext(cinemaId);
       const ids = franchise.isAhilyanagar
         ? ['c5', 'FR-CL16', 'CN01', 'ahilyanagar', 'all']
@@ -33,8 +39,15 @@ export async function POST(req: NextRequest) {
     await connectToDatabase();
     const body = await req.json();
     const cinemaId = body.cinemaId || 'FR-CL16';
+    const authCheck = await maybeRequireConnCloudAuth(req, 'marketing', 'write', cinemaId);
+    if (!authCheck.ok) return authCheck.response;
     const franchise = cinemaId === 'all' ? null : await resolveFranchiseContext(cinemaId);
-    const resolvedCinemaId = cinemaId === 'all' ? 'all' : (franchise?.franchiseCode || cinemaId);
+    const resolvedCinemaId =
+      authCheck.enforced && !authCheck.scope.isAll
+        ? authCheck.scope.canonicalCinemaId
+        : cinemaId === 'all'
+        ? 'all'
+        : franchise?.franchiseCode || cinemaId;
 
     const offer = await FranchiseOffer.create({
       offerId: `OFF-${Date.now().toString(36).toUpperCase()}`,
@@ -75,6 +88,8 @@ export async function PATCH(req: NextRequest) {
     if (!existing) {
       return NextResponse.json({ success: false, error: 'Offer not found' }, { status: 404 });
     }
+    const authCheck = await maybeRequireConnCloudAuth(req, 'marketing', 'write', existing.cinemaId);
+    if (!authCheck.ok) return authCheck.response;
 
     existing.status = status || (existing.status === 'Active' ? 'Paused' : 'Active');
     await existing.save();
