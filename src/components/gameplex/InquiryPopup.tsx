@@ -5,28 +5,6 @@ import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import { toast } from "sonner";
 
-const PRE_APPROVED_CITIES = [
-  "Ahmedabad",
-  "Assam",
-  "Jammu",
-  "Mandvi",
-  "Sanand",
-  "Bardoli",
-  "Chhattisgarh",
-  "Himmatnagar",
-  "Dhamtari",
-  "Navsari",
-  "Rajnandgaon",
-  "Uttar Pradesh",
-  "Haryana",
-  "Telangana",
-  "Pune",
-  "Nashik",
-  "Jharkhand",
-  "Maharashtra",
-  "Rajasthan",
-];
-
 const SELECT_ARROW_STYLE = {
   backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c19b62' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e")`,
   backgroundRepeat: "no-repeat",
@@ -46,7 +24,6 @@ export function InquiryPopup() {
   const [hasDismissed, setHasDismissed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
-  const [hasProperty, setHasProperty] = useState("");
 
   useEffect(() => {
     const isContactPage =
@@ -92,19 +69,11 @@ export function InquiryPopup() {
     const form = e.currentTarget;
     const formData = new FormData(form);
     const fullName = String(formData.get("fullName") || "").trim();
-    const company = String(formData.get("company") || "").trim();
     const email = String(formData.get("email") || "").trim();
     const phone = String(formData.get("phone") || "").trim();
     const city = String(formData.get("city") || "").trim();
     const state = String(formData.get("state") || "").trim();
-    const preferredInvestment = String(
-      formData.get("preferredInvestment") || ""
-    ).trim();
     const preferredCity = String(formData.get("preferredCity") || "").trim();
-    const propertyAvailable = String(formData.get("hasProperty") || "").trim();
-    const preApprovedCity = String(
-      formData.get("preApprovedCity") || ""
-    ).trim();
     const timeframe = String(formData.get("timeframe") || "").trim();
     const message = String(formData.get("message") || "").trim();
 
@@ -112,27 +81,12 @@ export function InquiryPopup() {
     const firstName = nameParts.length > 1 ? nameParts[0] : fullName;
     const lastName =
       nameParts.length > 1 ? nameParts.slice(1).join(" ") : "Inquiry";
-    const companyName = company || "GamePlex Inquiry";
-
-    let zohoInvestment = "Less than 1 Crore";
-    if (
-      preferredInvestment === "2-2.5cr" ||
-      preferredInvestment === "2.5-3cr"
-    ) {
-      zohoInvestment = "1 Crore to 3 Crore";
-    } else if (preferredInvestment === "3cr+") {
-      zohoInvestment = "3 Crore to 5 Crore";
-    }
 
     const fullDescription = [
       "GamePlex Website Popup Enquiry:",
-      company ? `- Company Name: ${company}` : null,
       `- City: ${city}`,
       `- State: ${state}`,
-      `- Preferred Investment Range: ${preferredInvestment || "N/A"}`,
       `- Preferred City for GamePlex: ${preferredCity || "N/A"}`,
-      `- Property Available: ${propertyAvailable || "N/A"}`,
-      preApprovedCity ? `- Pre-Approved City: ${preApprovedCity}` : null,
       `- Timeframe: ${timeframe || "N/A"}`,
       message ? `- Message: ${message}` : null,
     ]
@@ -157,14 +111,11 @@ export function InquiryPopup() {
       zohoParams.append("Last Name", lastName);
       if (email) zohoParams.append("Email", email);
       zohoParams.append("Phone", phone);
-      zohoParams.append("Company", companyName);
+      zohoParams.append("Company", fullName || "GamePlex Inquiry");
 
-      zohoParams.append("LEADCF1", companyName);
       zohoParams.append("LEADCF130", city);
       zohoParams.append("LEADCF151", state);
-      zohoParams.append("LEADCF48", zohoInvestment);
       zohoParams.append("LEADCF49", preferredCity);
-      zohoParams.append("LEADCF121", propertyAvailable);
       zohoParams.append("LEADCF50", timeframe);
       zohoParams.append("LEADCF126", "B2B GamePlex");
       zohoParams.append("Lead Source", "GamePlex Website Leads");
@@ -193,16 +144,14 @@ export function InquiryPopup() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fullName,
-          company: companyName,
           email,
           phone,
           city,
           state,
-          preferredInvestment,
           preferredCity,
-          hasProperty: propertyAvailable,
           timeframe,
           message: fullDescription,
+          company: "GamePlex Inquiry",
           businessType: "B2B GamePlex",
         }),
       });
@@ -216,7 +165,6 @@ export function InquiryPopup() {
 
     setIsSubmitting(false);
     setIsSubmitted(true);
-    setHasProperty("");
     form.reset();
     toast.success(
       `Thanks ${firstName || "there"}! Our expansion team will reach out shortly.`
@@ -305,21 +253,13 @@ export function InquiryPopup() {
           </div>
         ) : (
           <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <input
-                name="fullName"
-                type="text"
-                className={INPUT_CLASS}
-                placeholder="Full Name"
-                required
-              />
-              <input
-                name="company"
-                type="text"
-                className={INPUT_CLASS}
-                placeholder="Company Name"
-              />
-            </div>
+            <input
+              name="fullName"
+              type="text"
+              className={INPUT_CLASS}
+              placeholder="Full Name"
+              required
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <input
@@ -355,85 +295,13 @@ export function InquiryPopup() {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="relative">
-                <select
-                  name="preferredInvestment"
-                  className={SELECT_CLASS}
-                  required
-                  defaultValue=""
-                  style={SELECT_ARROW_STYLE}
-                >
-                  <option value="" disabled className="bg-[#111] text-white">
-                    Preferred investment range?
-                  </option>
-                  <option value="2-2.5cr" className="bg-[#111] text-white">
-                    2cr to 2.5 cr
-                  </option>
-                  <option value="2.5-3cr" className="bg-[#111] text-white">
-                    2.5 to 3cr
-                  </option>
-                  <option value="3cr+" className="bg-[#111] text-white">
-                    3cr and above
-                  </option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <input
-                name="preferredCity"
-                type="text"
-                className={INPUT_CLASS}
-                placeholder="Which city do you prefer for GamePlex?"
-                required
-              />
-              <div className="relative">
-                <select
-                  name="hasProperty"
-                  className={SELECT_CLASS}
-                  required
-                  value={hasProperty}
-                  onChange={(e) => setHasProperty(e.target.value)}
-                  style={SELECT_ARROW_STYLE}
-                >
-                  <option value="" disabled className="bg-[#111] text-white">
-                    Do you have a property or location?
-                  </option>
-                  <option value="yes" className="bg-[#111] text-white">
-                    Yes
-                  </option>
-                  <option value="no" className="bg-[#111] text-white">
-                    No
-                  </option>
-                </select>
-              </div>
-            </div>
-
-            {hasProperty === "no" && (
-              <div className="relative">
-                <select
-                  name="preApprovedCity"
-                  className={SELECT_CLASS}
-                  required
-                  defaultValue=""
-                  style={SELECT_ARROW_STYLE}
-                >
-                  <option value="" disabled className="bg-[#111] text-white">
-                    Select Pre-approved Franchise City
-                  </option>
-                  {PRE_APPROVED_CITIES.map((city) => (
-                    <option
-                      key={city}
-                      value={city}
-                      className="bg-[#111] text-white"
-                    >
-                      {city}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <input
+              name="preferredCity"
+              type="text"
+              className={INPUT_CLASS}
+              placeholder="Which city do you prefer for GamePlex?"
+              required
+            />
 
             <div className="relative">
               <select

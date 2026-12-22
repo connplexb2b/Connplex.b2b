@@ -281,22 +281,22 @@ export default function ContactPage() {
                   ₹2 Cr+
                 </p>
                 <p className="mt-3 text-sm text-muted-foreground leading-relaxed m-0">
-                  Entry investment for GamePlex Mini. Standard from ₹4 Cr, Grand from ₹6 Cr.
+                  Investment starts from ₹2 Cr.
                 </p>
               </div>
               <div className="surface-card rounded-2xl p-8">
                 <p className="eyebrow m-0 font-sans">Talk to us</p>
                 <a
-                  href="mailto:franchise@theconnplex.com"
+                  href="mailto:Gameplex@theconnplex.com"
                   className="mt-4 block font-display text-lg font-bold hover:text-primary transition-colors text-white font-sora no-underline"
                 >
-                  franchise@theconnplex.com
+                  Gameplex@theconnplex.com
                 </a>
                 <a
-                  href="tel:+919213015573"
+                  href="tel:+919924577551"
                   className="mt-2 block font-display text-lg font-bold hover:text-primary transition-colors text-white font-sora no-underline"
                 >
-                  +91 92130 15573
+                  +91 99245 77551
                 </a>
               </div>
             </div>

@@ -16,6 +16,20 @@ import {
   Users,
   Compass,
   ArrowUpRight,
+  Building2,
+  Clock,
+  Volume2,
+  Leaf,
+  Maximize2,
+  Network,
+  ShieldCheck,
+  Monitor,
+  Smartphone,
+  Trophy,
+  Gift,
+  Award,
+  Crown,
+  Zap,
 } from "lucide-react";
 
 export default function GameplexHomePage() {
@@ -53,9 +67,10 @@ export default function GameplexHomePage() {
       desc: "Indoor track + 100 games",
     },
     {
-      src: "/assets/gameplex/vid-dining.mp4",
+      src: "/assets/gameplex/dining-bar.jpg",
       title: "Dining & Bar",
       desc: "Kitchen, café & cocktails",
+      type: "image" as const,
     },
   ];
 
@@ -81,6 +96,76 @@ export default function GameplexHomePage() {
     "Corporate events",
     "School groups",
     "Festival celebrations",
+  ];
+
+  // USPs / Brand Loyalty - The GamePlex Advantage
+  const advantages = [
+    {
+      num: "01",
+      title: "Brownfield & Greenfield",
+      desc: "Flexible development models.",
+      icon: Building2,
+    },
+    {
+      num: "02",
+      title: "90-Day Setup Target",
+      desc: "Streamlined project execution.",
+      icon: Clock,
+    },
+    {
+      num: "03",
+      title: "Dolby Atmos-Enabled Venue",
+      desc: "Immersive spatial audio.",
+      icon: Volume2,
+    },
+    {
+      num: "04",
+      title: "GRIHA Approved",
+      desc: "Sustainable, resource-efficient infrastructure.",
+      icon: Leaf,
+    },
+    {
+      num: "05",
+      title: "Starting at 5,000 Sq. Ft.",
+      desc: "Scalable commercial formats.",
+      icon: Maximize2,
+    },
+    {
+      num: "06",
+      title: "Connplex Ecosystem",
+      desc: "Established brand credibility.",
+      icon: Network,
+    },
+    {
+      num: "07",
+      title: "Future-Ready Infrastructure",
+      desc: "Fire-resistant, prefabricated design.",
+      icon: ShieldCheck,
+    },
+    {
+      num: "08",
+      title: "Spectra X",
+      desc: "Technology-led visual experiences.",
+      icon: Monitor,
+    },
+    {
+      num: "09",
+      title: "Digital Game Passport",
+      desc: "Seamless, cardless gaming.",
+      icon: Smartphone,
+    },
+    {
+      num: "10",
+      title: "God Father Awards",
+      desc: "Monthly recognition of top achievers.",
+      icon: Trophy,
+    },
+  ];
+
+  const loyaltyFeatures = [
+    { title: "Digital Engagement", icon: Zap },
+    { title: "Player Rewards", icon: Gift },
+    { title: "Competitive Leaderboards", icon: Award },
   ];
 
   return (
@@ -197,18 +282,29 @@ export default function GameplexHomePage() {
                   <Sparkles className="h-8 w-8 text-primary/30 mb-2" />
                   <span className="font-semibold text-white/60">{video.title}</span>
                 </div>
-                <video
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  className="absolute inset-0 h-full w-full object-cover z-10 transition-transform duration-700 group-hover:scale-105 opacity-85"
-                  onError={(e) => {
-                    e.currentTarget.style.display = "none";
-                  }}
-                >
-                  <source src={video.src} type="video/mp4" />
-                </video>
+                {"type" in video && video.type === "image" ? (
+                  <img
+                    src={video.src}
+                    alt={video.title}
+                    className="absolute inset-0 h-full w-full object-cover z-10 transition-transform duration-700 group-hover:scale-105 opacity-85"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
+                  />
+                ) : (
+                  <video
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    className="absolute inset-0 h-full w-full object-cover z-10 transition-transform duration-700 group-hover:scale-105 opacity-85"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
+                  >
+                    <source src={video.src} type="video/mp4" />
+                  </video>
+                )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent z-20" />
                 <div className="absolute bottom-5 left-5 right-5 z-30">
                   <h3 className="text-lg font-bold font-sora text-white">{video.title}</h3>
@@ -521,6 +617,94 @@ export default function GameplexHomePage() {
               }}
             />
           </div>
+        </div>
+      </section>
+
+      {/* SECTION H2: USPs / Brand Loyalty - The GamePlex Advantage */}
+      <section className="py-24 border-t border-border/40 bg-black/30">
+        <div className="mx-auto max-w-[1800px] px-5 sm:px-10">
+          <div className="max-w-3xl mx-auto text-center mb-16">
+            <Reveal>
+              <span className="eyebrow block mb-3">USPs / Brand Loyalty</span>
+              <h2 className="text-3xl sm:text-5xl font-bold font-sora text-white uppercase tracking-tight">
+                The GamePlex{" "}
+                <span className="text-gold-gradient">Advantage.</span>
+              </h2>
+            </Reveal>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
+            {advantages.map((item, idx) => {
+              const Icon = item.icon;
+              return (
+                <Reveal key={item.num} delay={idx * 0.04}>
+                  <div className="group surface-card rounded-xl p-6 h-full flex flex-col justify-between transition-all duration-300 hover:border-primary/50 hover:-translate-y-1">
+                    <div>
+                      <div className="flex items-center justify-between mb-6">
+                        <span className="text-xs font-bold tracking-[0.2em] text-primary font-outfit">
+                          {item.num}
+                        </span>
+                        <div className="p-2.5 rounded-lg bg-primary/10 text-primary border border-primary/20 transition-transform duration-300 group-hover:scale-110">
+                          <Icon className="h-4 w-4" />
+                        </div>
+                      </div>
+                      <h3 className="text-base font-bold font-sora text-white uppercase leading-snug mb-2">
+                        {item.title}
+                      </h3>
+                      <p className="text-sm text-muted-foreground leading-relaxed">
+                        {item.desc}
+                      </p>
+                    </div>
+                  </div>
+                </Reveal>
+              );
+            })}
+          </div>
+
+          {/* Built for Brand Loyalty */}
+          <Reveal delay={0.1}>
+            <div className="mt-12 surface-card rounded-2xl p-8 sm:p-10 border border-primary/20">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-8">
+                <div>
+                  <span className="eyebrow block mb-2">
+                    Built for Brand Loyalty
+                  </span>
+                  <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    {loyaltyFeatures.map((feat) => {
+                      const Icon = feat.icon;
+                      return (
+                        <div
+                          key={feat.title}
+                          className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/40 px-5 py-4 transition-colors hover:border-primary/40"
+                        >
+                          <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">
+                            <Icon className="h-4 w-4" />
+                          </div>
+                          <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-white font-outfit">
+                            {feat.title}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="lg:max-w-sm lg:border-l lg:border-white/10 lg:pl-8 flex items-start gap-4">
+                  <div className="p-3 rounded-xl bg-primary/15 text-primary border border-primary/30 shrink-0">
+                    <Crown className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold font-sora text-gold-gradient uppercase leading-snug">
+                      GamePlex Hall of Fame
+                    </h3>
+                    <p className="mt-1.5 text-sm text-muted-foreground leading-relaxed">
+                      Celebrating exceptional gaming achievements.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Reveal>
         </div>
       </section>
 
