@@ -25,7 +25,7 @@ export function SiteFooter() {
               <img
                 src="/assets/gameplex/gameplex-logo.png"
                 alt="GamePlex by Connplex"
-                className="h-7 w-auto object-contain"
+                className="h-28 sm:h-32 w-auto object-contain"
               />
             </Link>
             <p className="text-sm leading-relaxed max-w-sm text-muted-foreground">

@@ -79,7 +79,7 @@ export function SiteNav() {
           <img
             src="/assets/gameplex/gameplex-logo.png"
             alt="GamePlex by Connplex"
-            className="h-7 w-auto max-w-full object-contain transition-transform duration-500 group-hover:scale-105"
+            className="h-20 w-auto max-w-full object-contain transition-transform duration-500 group-hover:scale-105"
             onError={(e) => {
               // Graceful fallback if logo fails
               e.currentTarget.style.display = "none";
@@ -121,7 +121,7 @@ export function SiteNav() {
           <img
             src="/assets/gameplex/gameplex-logo.png"
             alt="GamePlex by Connplex"
-            className="h-6 w-auto max-w-[180px] object-contain"
+            className="h-16 w-auto max-w-[180px] object-contain"
             onError={(e) => {
               e.currentTarget.style.display = "none";
               const fallback = document.getElementById("nav-mobile-logo-fallback");

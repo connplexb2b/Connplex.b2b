@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { SiteNav } from "@/components/gameplex/SiteNav";
 import { GridLines } from "@/components/gameplex/GridLines";
 import { SiteFooter } from "@/components/gameplex/SiteFooter";
+import { InquiryPopup } from "@/components/gameplex/InquiryPopup";
 
 export const metadata: Metadata = {
   title: "GamePlex | Premium Entertainment Franchise by Connplex",
@@ -22,6 +23,7 @@ export default function GameplexLayout({
         {children}
       </main>
       <SiteFooter />
+      <InquiryPopup />
     </div>
   );
 }
