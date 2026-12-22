@@ -12,6 +12,7 @@ function ContactFormInner() {
 
   const [sending, setSending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [selectedFormat, setSelectedFormat] = useState(formatFromQuery);
 
   useEffect(() => {
@@ -23,6 +24,7 @@ function ContactFormInner() {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSending(true);
+    setSubmitError(null);
 
     const form = e.currentTarget;
     const data = new FormData(form);
@@ -46,7 +48,7 @@ function ContactFormInner() {
       .join("\n");
 
     // 1. Submit to Zoho CRM Web-to-Lead Form (Form Script: 329426000040802803)
-    try {
+    const zohoTask = (async () => {
       const zohoParams = new URLSearchParams();
       // Zoho CRM Form Identification Tokens
       zohoParams.append("xnQsjsdp", "d96443823e046356170063a4837a446bb5d724c0bc5f3383ac50d36af4f33e63");
@@ -72,24 +74,19 @@ function ContactFormInner() {
       zohoParams.append("aG9uZXlwb3Q", "");
       zohoParams.append("wFaTrisJS", "true");
 
-      console.log("Submitting GamePlex inquiry to Zoho CRM...");
-      fetch("https://crm.zoho.in/crm/WebToLeadForm", {
+      await fetch("https://crm.zoho.in/crm/WebToLeadForm", {
         method: "POST",
         mode: "no-cors",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
         },
         body: zohoParams.toString(),
-      })
-        .then(() => console.log("Zoho CRM GamePlex lead dispatched successfully"))
-        .catch((err) => console.error("Zoho CRM GamePlex dispatch error:", err));
-    } catch (zohoErr) {
-      console.error("Failed to prepare Zoho CRM GamePlex payload:", zohoErr);
-    }
+      });
+    })();
 
-    // 2. Submit to internal database
-    try {
-      await fetch("/api/forms/contact-messages", {
+    // 2. Submit to MongoDB (contactmessages collection)
+    const dbTask = (async () => {
+      const response = await fetch("/api/forms/contact-messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -103,8 +100,29 @@ function ContactFormInner() {
           businessType: "B2B GamePlex",
         }),
       });
-    } catch (err) {
-      console.error("Failed to submit inquiry to internal DB:", err);
+
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => null);
+        throw new Error(errBody?.message || "Failed to save inquiry to database.");
+      }
+      return response.json();
+    })();
+
+    const [zohoResult, dbResult] = await Promise.allSettled([zohoTask, dbTask]);
+
+    if (zohoResult.status === "rejected") {
+      console.error("Zoho CRM GamePlex dispatch error:", zohoResult.reason);
+    }
+
+    if (dbResult.status === "rejected") {
+      console.error("Failed to submit inquiry to MongoDB:", dbResult.reason);
+      if (zohoResult.status === "rejected") {
+        const errMsg = "Could not submit your inquiry right now. Please try again.";
+        setSubmitError(errMsg);
+        toast.error(errMsg);
+        setSending(false);
+        return;
+      }
     }
 
     setSending(false);
@@ -231,6 +249,12 @@ function ContactFormInner() {
           className="mt-2 w-full rounded-lg border border-border/80 bg-background px-4 py-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary text-white"
         />
       </label>
+
+      {submitError && (
+        <p className="mt-4 text-xs font-semibold text-[#ff5252] m-0">
+          {submitError}
+        </p>
+      )}
 
       <button
         type="submit"

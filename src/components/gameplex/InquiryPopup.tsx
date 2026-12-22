@@ -24,6 +24,7 @@ export function InquiryPopup() {
   const [hasDismissed, setHasDismissed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     const isContactPage =
@@ -65,6 +66,7 @@ export function InquiryPopup() {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsSubmitting(true);
+    setSubmitError(null);
 
     const form = e.currentTarget;
     const formData = new FormData(form);
@@ -93,8 +95,8 @@ export function InquiryPopup() {
       .filter(Boolean)
       .join("\n");
 
-    // 1. Submit to Zoho CRM Web-to-Lead Form (GamePlex configuration)
-    try {
+    // 1. Submit to Zoho CRM Web-to-Lead Form (Form Script: 329426000040802803)
+    const zohoTask = (async () => {
       const zohoParams = new URLSearchParams();
       zohoParams.append(
         "xnQsjsdp",
@@ -113,32 +115,27 @@ export function InquiryPopup() {
       zohoParams.append("Phone", phone);
       zohoParams.append("Company", fullName || "GamePlex Inquiry");
 
+      // Exact custom mappings registered on GamePlex Web-to-Lead form (329426000040802803)
       zohoParams.append("LEADCF130", city);
       zohoParams.append("LEADCF151", state);
-      zohoParams.append("LEADCF49", preferredCity);
-      zohoParams.append("LEADCF50", timeframe);
       zohoParams.append("LEADCF126", "B2B GamePlex");
       zohoParams.append("Lead Source", "GamePlex Website Leads");
       zohoParams.append("Description", fullDescription);
       zohoParams.append("aG9uZXlwb3Q", "");
       zohoParams.append("wFaTrisJS", "true");
 
-      fetch("https://crm.zoho.in/crm/WebToLeadForm", {
+      await fetch("https://crm.zoho.in/crm/WebToLeadForm", {
         method: "POST",
         mode: "no-cors",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
         },
         body: zohoParams.toString(),
-      }).catch((err) =>
-        console.error("Zoho CRM GamePlex popup dispatch error:", err)
-      );
-    } catch (zohoErr) {
-      console.error("Failed to prepare Zoho CRM popup payload:", zohoErr);
-    }
+      });
+    })();
 
-    // 2. Submit to internal database
-    try {
+    // 2. Submit to MongoDB (contactmessages collection)
+    const dbTask = (async () => {
       const response = await fetch("/api/forms/contact-messages", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -157,10 +154,27 @@ export function InquiryPopup() {
       });
 
       if (!response.ok) {
-        console.warn("Internal DB log returned non-ok status");
+        const errBody = await response.json().catch(() => null);
+        throw new Error(errBody?.message || "Failed to save enquiry to database.");
       }
-    } catch (err) {
-      console.error("Failed to submit popup inquiry to internal DB:", err);
+      return response.json();
+    })();
+
+    const [zohoResult, dbResult] = await Promise.allSettled([zohoTask, dbTask]);
+
+    if (zohoResult.status === "rejected") {
+      console.error("Zoho CRM GamePlex popup dispatch error:", zohoResult.reason);
+    }
+
+    if (dbResult.status === "rejected") {
+      console.error("Failed to submit popup inquiry to MongoDB:", dbResult.reason);
+      if (zohoResult.status === "rejected") {
+        const errMsg = "Could not submit your enquiry right now. Please try again.";
+        setSubmitError(errMsg);
+        toast.error(errMsg);
+        setIsSubmitting(false);
+        return;
+      }
     }
 
     setIsSubmitting(false);
@@ -335,6 +349,12 @@ export function InquiryPopup() {
               placeholder="Message"
               rows={3}
             />
+
+            {submitError && (
+              <p className="text-xs font-semibold text-[#ff5252] m-0">
+                {submitError}
+              </p>
+            )}
 
             <button
               type="submit"
