@@ -473,15 +473,15 @@ export default function Home() {
           </div>
 
           <div className="relative flex flex-col items-center pt-8 w-full">
-            <p className="text-2xl sm:text-3xl font-bold text-white text-center mb-2 font-outfit uppercase">DownTown</p>
-            <p className="text-sm sm:text-[0.95rem] text-text-secondary text-center mb-6">Design for modern crowd.</p>
+            <p className="text-2xl sm:text-3xl font-bold text-white text-center mb-2 font-outfit uppercase">GamePlex</p>
+            <p className="text-sm sm:text-[0.95rem] text-text-secondary text-center mb-6">Socializing, Elevated.</p>
             <div className="flex items-center gap-5 mb-8">
-              <Link href="/downtown">
+              <Link href="https://gameplex.theconnplex.com">
                 <button className="bg-white text-black rounded-full px-6 py-2 text-[0.88rem] font-semibold transition-all duration-200 hover:opacity-85 hover:scale-105">Explore</button>
               </Link>
             </div>
             <div className="relative w-full aspect-[16/9] rounded-xl overflow-hidden">
-              <Image src="/img/363ae3a1-9296-45b4-8a62-e84d026b07f6.png" alt="DownTown" fill sizes="(max-width: 768px) 100vw, 50vw" style={{ objectFit: "cover", objectPosition: "top" }} />
+              <Image src="/assets/gameplex/gameplex-building.jpg" alt="GamePlex" fill sizes="(max-width: 768px) 100vw, 50vw" style={{ objectFit: "cover", objectPosition: "center" }} />
             </div>
           </div>
         </div>

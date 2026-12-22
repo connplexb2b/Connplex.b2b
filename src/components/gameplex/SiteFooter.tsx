@@ -72,7 +72,7 @@ export function SiteFooter() {
             </p>
             <div className="pt-2">
               <p className="text-xs text-muted-foreground uppercase tracking-widest font-outfit">
-                Minimum Investment Starts From
+                Investment Starts From
               </p>
               <p className="mt-1 text-2xl font-bold text-white font-sora">
                 ₹2 Crore <span className="text-gold-gradient font-medium text-lg">Onwards</span>
