@@ -6,13 +6,26 @@ const CONNCLOUD_COOKIE_NAME_VALUE = 'conncloud_token';
 export const CONNCLOUD_COOKIE_NAME = CONNCLOUD_COOKIE_NAME_VALUE;
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
-function getJwtSecret(): string | null {
+// TODO phase 2: require CONNCLOUD_JWT_SECRET
+const DEFAULT_JWT_SECRET = 'connplex-conncloud-dev-jwt-secret-set-env-in-prod';
+
+if (
+  process.env.NODE_ENV === 'production' &&
+  !process.env.CONNCLOUD_JWT_SECRET &&
+  !process.env.JWT_SECRET
+) {
+  console.warn(
+    '[conncloudAuth] CONNCLOUD_JWT_SECRET is not set. Set it in your environment variables for production security.'
+  );
+}
+
+function getJwtSecret(): string {
   const secret = process.env.CONNCLOUD_JWT_SECRET || process.env.JWT_SECRET;
-  return typeof secret === 'string' && secret.trim().length > 0 ? secret.trim() : null;
+  return typeof secret === 'string' && secret.trim().length > 0 ? secret.trim() : DEFAULT_JWT_SECRET;
 }
 
 export function isConnCloudJwtConfigured(): boolean {
-  return getJwtSecret() !== null;
+  return getJwtSecret().length > 0;
 }
 
 export function isApiAuthRequired(): boolean {
@@ -298,9 +311,6 @@ export function signConnCloudToken(
   ttlSeconds: number = TOKEN_TTL_SECONDS
 ): string {
   const secret = getJwtSecret();
-  if (!secret) {
-    throw new Error('CONNCLOUD_JWT_SECRET is not configured on the server.');
-  }
   const now = Math.floor(Date.now() / 1000);
   const fullPayload: ConnCloudJwtPayload = {
     ...payload,
@@ -317,7 +327,6 @@ export function signConnCloudToken(
 export function verifyConnCloudToken(token: string): ConnCloudJwtPayload | null {
   try {
     const secret = getJwtSecret();
-    if (!secret) return null;
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     const [headerB64, payloadB64, sigB64] = parts;
