@@ -100,11 +100,12 @@ export function InquiryPopup() {
       const zohoParams = new URLSearchParams();
       zohoParams.append(
         "xnQsjsdp",
-        "d96443823e046356170063a4837a446bb5d724c0bc5f3383ac50d36af4f33e63"
+        "e6484380607a6af5e737cc3f329788ba00f6313dcb437cfb3218c3bcc7350f52"
       );
+      zohoParams.append("zc_gad", "");
       zohoParams.append(
         "xmIwtLD",
-        "017afde6581ba0511a27036d630e3df3c7a2a8b941de4b825e9de3a7429fcdd0b20a6578fadef2654ba1852971f5ad34"
+        "deef3959632c6476bdedad1c96ee950c771dd28b2ee62854d3168cc2bf3408ff82bff8df7d684a2e6609fc68679b40be"
       );
       zohoParams.append("actionType", "TGVhZHM=");
       zohoParams.append("returnURL", "null");
@@ -119,7 +120,7 @@ export function InquiryPopup() {
       zohoParams.append("LEADCF130", city);
       zohoParams.append("LEADCF151", state);
       zohoParams.append("LEADCF126", "B2B GamePlex");
-      zohoParams.append("Lead Source", "GamePlex Website Leads");
+      zohoParams.append("Lead Source", "Gameplex Website Leads");
       zohoParams.append("Description", fullDescription);
       zohoParams.append("aG9uZXlwb3Q", "");
       zohoParams.append("wFaTrisJS", "true");

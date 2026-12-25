@@ -1,10 +1,78 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+
+const UTM_KEYS = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+] as const;
+
+type UtmKey = (typeof UTM_KEYS)[number];
+type UtmParams = Record<UtmKey, string>;
+
+const UTM_STORAGE_KEY = "connplex_flashsale_utm";
+
+const EMPTY_UTM: UtmParams = {
+  utm_source: "",
+  utm_medium: "",
+  utm_campaign: "",
+  utm_term: "",
+  utm_content: "",
+};
+
+function readUtmFromUrl(): { values: UtmParams; hasAny: boolean } {
+  const values: UtmParams = { ...EMPTY_UTM };
+  let hasAny = false;
+  if (typeof window === "undefined") return { values, hasAny };
+
+  const params = new URLSearchParams(window.location.search);
+  for (const key of UTM_KEYS) {
+    const val = params.get(key)?.trim() || "";
+    if (val) {
+      values[key] = val;
+      hasAny = true;
+    }
+  }
+  return { values, hasAny };
+}
+
+function getPersistedUtm(): UtmParams {
+  if (typeof window === "undefined") return { ...EMPTY_UTM };
+  try {
+    const raw = window.sessionStorage.getItem(UTM_STORAGE_KEY);
+    if (!raw) return { ...EMPTY_UTM };
+    const parsed = JSON.parse(raw) as Partial<UtmParams>;
+    const values: UtmParams = { ...EMPTY_UTM };
+    for (const key of UTM_KEYS) {
+      if (typeof parsed?.[key] === "string") {
+        values[key] = parsed[key]!.trim();
+      }
+    }
+    return values;
+  } catch {
+    return { ...EMPTY_UTM };
+  }
+}
+
+function captureUtmParams(): UtmParams {
+  const { values, hasAny } = readUtmFromUrl();
+  if (hasAny) {
+    try {
+      window.sessionStorage.setItem(UTM_STORAGE_KEY, JSON.stringify(values));
+    } catch {
+      // Ignore storage errors (e.g., private browsing restrictions)
+    }
+    return values;
+  }
+  return getPersistedUtm();
+}
 
 export function LeadForm() {
   const [name, setName] = useState("");
@@ -13,6 +81,10 @@ export function LeadForm() {
   const [city, setCity] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    captureUtmParams();
+  }, []);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,6 +107,8 @@ export function LeadForm() {
     setSubmitting(true);
 
     try {
+      const utm = captureUtmParams();
+
       // 1. Create CCAvenue payment session
       const sessionRes = await fetch("/api/ccavenue/initiate", {
         method: "POST",
@@ -45,6 +119,7 @@ export function LeadForm() {
           phone: phone.trim(),
           city: city.trim(),
           timeframe: "immediate",
+          utm,
         }),
       });
 

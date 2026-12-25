@@ -5,11 +5,28 @@ import { ccavenueEncrypt, buildCcavenuePayload } from "@/lib/ccavenue";
 
 export async function POST(req: NextRequest) {
   try {
-    const { fullName, email, phone, city, timeframe } = await req.json();
+    const { fullName, email, phone, city, timeframe, utm } = await req.json();
 
     if (!fullName || !email || !phone || !city) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
+
+    const sanitizeUtm = (val: unknown) =>
+      typeof val === "string" ? val.trim().slice(0, 200) : "";
+
+    const utmSource = sanitizeUtm(utm?.utm_source);
+    const utmMedium = sanitizeUtm(utm?.utm_medium);
+    const utmCampaign = sanitizeUtm(utm?.utm_campaign);
+    const utmTerm = sanitizeUtm(utm?.utm_term);
+    const utmContent = sanitizeUtm(utm?.utm_content);
+
+    const utmLines = [
+      utmSource ? `UTM Source: ${utmSource}` : null,
+      utmMedium ? `UTM Medium: ${utmMedium}` : null,
+      utmCampaign ? `UTM Campaign: ${utmCampaign}` : null,
+      utmTerm ? `UTM Term: ${utmTerm}` : null,
+      utmContent ? `UTM Content: ${utmContent}` : null,
+    ].filter(Boolean);
 
     // 1. Database Connection
     await connectToDatabase();
@@ -27,6 +44,17 @@ export async function POST(req: NextRequest) {
         : "1180000.00";
     const timelineLabel = timeframe === "immediate" ? "Immediate" : timeframe === "week" ? "Within a week" : "Within a month";
 
+    const leadMessage = [
+      "[Flash Sale Franchise Lead]",
+      `Preferred City: ${city}`,
+      `Timeline: ${timeframe}`,
+      "Coupon Code: ₹5,00,000 Franchise Fee Discount",
+      "Final Amount: ₹11,80,000 (inclusive of 18% GST)",
+      "Payment Status: Pending",
+      `Order ID: ${orderId}`,
+      ...utmLines,
+    ].join("\n");
+
     // 3. Create a pending lead entry in MongoDB
     await db.collection("contactmessages").insertOne({
       fullName,
@@ -40,7 +68,12 @@ export async function POST(req: NextRequest) {
       businessType: "N/A",
       hasProperty: "No",
       timeframe: timelineLabel,
-      message: `[Flash Sale Franchise Lead]\nPreferred City: ${city}\nTimeline: ${timeframe}\nCoupon Code: ₹5,00,000 Franchise Fee Discount\nFinal Amount: ₹11,80,000 (inclusive of 18% GST)\nPayment Status: Pending\nOrder ID: ${orderId}`,
+      message: leadMessage,
+      utm_source: utmSource,
+      utm_medium: utmMedium,
+      utm_campaign: utmCampaign,
+      utm_term: utmTerm,
+      utm_content: utmContent,
       order_id: orderId,
       ccavenue_order_id: orderId,
       hdfc_order_id: orderId,
